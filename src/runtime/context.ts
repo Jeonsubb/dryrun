@@ -185,7 +185,7 @@ export class RunContext {
       chaos.crash = null;
       this.dead = true;
       // The effect happened, the acknowledgement was never written.
-      throw new RuntimeCrash(`after applying ${key}, before it was recorded`);
+      throw new RuntimeCrash('right after it changed production, before that was written down');
     }
     this.memo.set(key, result);
     this.emit('step.done', { key, result });
