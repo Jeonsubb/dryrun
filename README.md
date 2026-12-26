@@ -99,6 +99,12 @@ npm run typecheck
 | `web` | The console (React) |
 | `docs/eval`, `docs/live` | Results with raw data |
 
+## Related work
+
+- [STRATUS](https://arxiv.org/abs/2506.02009) (NeurIPS 2025) lets agents try a fix on the running system and undo it when things get worse. Its authors also report that in 8 of 18 ITBench problems restarting the pods cleared the alert, and that this "may not work in reality". Dryrun undoes too, but it tries on copies first and looks eight minutes past the moment the alert goes quiet.
+- [RecoveryTwin](https://github.com/shariquefaizi94-beep/RecoveryTwin-AI) compares candidate plans in a synthetic model and leaves production alone. Dryrun goes on from there: it applies the plan, watches, undoes, measures how wrong a copy may be, and has a mode in which the copies are real processes.
+- [AIOpsLab](https://arxiv.org/abs/2501.06706) and [ITBench](https://arxiv.org/abs/2502.05352) are benchmarks for agents like these, on Kubernetes clusters. We have not run them.
+
 ## Limits
 
 - The action catalog is fixed. An incident that needs something else ends with a person, which is the intended outcome.
