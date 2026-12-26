@@ -66,7 +66,7 @@ A rehearsal is capped at 40 copies plus the deliberately wrong ones and takes ab
 
 ## Policy
 
-[`policy.ts`](src/runtime/policy.ts) is 61 lines without a model. Every action has a tier in the catalog.
+[`policy.ts`](src/runtime/policy.ts) is one short file without a model. Every action has a tier in the catalog.
 
 | | Observe | Supervised (default) | Autonomous |
 | --- | --- | --- | --- |
@@ -76,6 +76,8 @@ A rehearsal is capped at 40 copies plus the deliberately wrong ones and takes ab
 | Tier 2: wider effect or not reversible | recommended | asks | applied |
 | Tier 3: destroys data | recommended | asks | asks |
 | Stopgap, partial fix, over 16 added servers, fails on a wrong copy | recommended | asks | asks |
+
+A plan can work and still leave something broken: when payments move to the other provider, the first one still rejects our key. Such a plan is marked wherever it is shown, the person who is asked is told, and the repair ends up in the review as open work.
 
 When more than 45 seconds pass between the rehearsal and the approval, the plan is rehearsed again on the state production is in by then.
 
