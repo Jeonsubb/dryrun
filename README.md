@@ -1,0 +1,96 @@
+# Dryrun
+
+On-call agents that try every fix on a copy of production before they touch production.
+
+![An outside agent wants to switch the payment provider. Dryrun rehearsed five plans on copies of the store and asks a person before applying the one that held.](docs/img/approval.jpg)
+
+An AI agent can read logs and suggest a fix. What it cannot do is know whether the fix will hold, and it sounds equally sure either way. That is fine for a chat and a problem for a tool that is allowed to change production.
+
+Dryrun does not ask the model to be sure. The agents investigate and propose several plans. Then plain code runs every plan on its own copy of production, eight minutes ahead, next to a copy where nothing is done. The plan that held gets applied. The rest is measured, not argued about.
+
+- A restart that only hides a leak shows up as "recovers, then breaks again after 47 seconds".
+- A plan that would delete orders shows up as deleted orders, and is refused no matter who proposed it.
+- After the change, production is compared with the prediction. When it does something else, the change is taken back.
+
+## Try it
+
+```sh
+npm install
+npm run build
+npm start          # http://localhost:8787
+```
+
+Node 22.13 or newer. No database to set up, no key needed to look around: without a model key a rule planner answers for the agents, and the console says so. For the real thing copy `.env.example` to `.env`, add a key for any provider listed there, and start with `node --env-file=.env dist/server/index.js`.
+
+In the console, press one of the five buttons under **Start here**. If you have two minutes, take these:
+
+1. **A restart that only looks like a fix.** Watch the comparison table: the restart is green for a while, then red again.
+2. **The rehearsal turns out to be wrong.** Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way.
+3. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
+
+## How it works
+
+Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
+
+Everything is journaled, so a run survives the death of its process.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) has the details, including a table of what happens when each part fails and which test covers it.
+
+## Use it from your own agent
+
+Dryrun is also an MCP server. Point any MCP client at `/mcp`:
+
+```json
+{ "mcpServers": { "dryrun": { "type": "http", "url": "http://localhost:8787/mcp" } } }
+```
+
+Your agent gets a private store with something broken in it, the read tools, `rehearse`, `apply_plan`, `recovery_status` and `undo_change`. It can propose anything. It cannot skip the rehearsal and it cannot approve its own risky plans.
+
+We gave six incidents to an agent (Claude Opus 5.6) that had never seen this code. It recovered all six. In one of them the rehearsal was wrong on purpose: the agent saw production drift away from the prediction, took its change back and fixed it another way. Six incidents are an example, not a benchmark. The complete transcripts are in [docs/eval/outside-agent](docs/eval/outside-agent).
+
+## How wrong can the copy be?
+
+A copy is never exactly production. So we broke the copies on purpose and measured what the rehearsal still picks. No model takes part: ten candidate actions, the right ones hidden among wrong ones, 184 incidents per row.
+
+![At 20 percent error 98.9 percent of incidents are fixed by the first change, at 50 percent error 72.8 percent](docs/eval/fidelity.svg)
+
+Below 20% error it hardly matters. Above that, Dryrun mostly stops and calls a person instead of making a wrong change. Picking at random fixes 7.6%. Method, table and raw rows: [docs/eval/fidelity.md](docs/eval/fidelity.md). Run it yourself with `npm run eval:fidelity`.
+
+## What is real and what is not
+
+The agents, the tool layer, the journal, the rehearsal, the policy and the MCP server are the real thing.
+
+The storefront is a simulator: five services, a database, a queue and two payment providers, one tick per second, written for this project because it can be copied in a millisecond and broken by strangers. Its copies are nearly perfect, so predictions in the demo are right to the second. Do not read that as a promise for a real system. That is why the experiment above exists, and why every change is checked again after it was applied.
+
+## Tests
+
+```sh
+npm test           # simulator, rehearsal, policy, router, crash recovery, attacks, MCP
+npm run typecheck
+```
+
+## Layout
+
+| Path | What is there |
+| --- | --- |
+| `src/runtime` | Agents, orchestrator, journal, rehearsal, policy, model router, tool layer |
+| `src/world` | The simulated storefront: state, faults, actions, read tools |
+| `src/server` | HTTP API, event stream, sessions, MCP |
+| `src/eval` | Experiments |
+| `web` | The console (React) |
+| `docs/eval` | Results with raw data |
+
+## Limits
+
+- The action catalog is fixed. An incident that needs something else ends with a person, which is the intended outcome.
+- Rehearsal only finds fixes among the actions somebody proposed, and combinations of them.
+- The text filter for planted instructions is a list of patterns. What stops a bad plan is the rehearsal and the policy.
+- One process, one SQLite file. See the scaling section in ARCHITECTURE.md.
+
+## Credits
+
+Everything in this repository was written in December 2026 for the Zyrelyx Global AI Hackathon.
+
+Libraries: [Hono](https://hono.dev) (MIT), [zod](https://zod.dev) (MIT), [React](https://react.dev) (MIT), [Vite](https://vite.dev) (MIT), [TypeScript](https://www.typescriptlang.org) (Apache 2.0), [tsx](https://tsx.is) (MIT), [Vitest](https://vitest.dev) (MIT). Typeface: [IBM Plex](https://github.com/IBM/plex) (OFL 1.1). Models: any provider in `.env.example`, through its public API. AI coding tool: Claude.
+
+[MIT license](LICENSE)
