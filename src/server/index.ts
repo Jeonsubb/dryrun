@@ -44,6 +44,7 @@ if (providers.length === 0) console.log('[models] no provider key found: every a
 const router = new LlmRouter({
   providers,
   offline: offlinePlanner,
+  timeoutMs: { fast: int('LLM_TIMEOUT_FAST_S', 20) * 1000, smart: int('LLM_TIMEOUT_SMART_S', 45) * 1000 },
   hedgeMs: int('HEDGE_MS', 0),
   dailyTokenBudget: int('DAILY_TOKEN_BUDGET', 4_000_000),
 });

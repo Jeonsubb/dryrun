@@ -121,6 +121,7 @@ export function openAiCompatible(opts: {
   apiKey: string;
   models: { fast: string; smart: string };
   rpm: number;
+  parallel?: number;
   jsonMode: boolean;
   extra?: Record<string, unknown>;
   fetchImpl?: typeof fetch;
@@ -133,6 +134,7 @@ export function openAiCompatible(opts: {
     id: opts.id,
     models: opts.models,
     rpm: opts.rpm,
+    parallel: opts.parallel,
     async call(req: ProviderCall): Promise<ProviderAnswer> {
       // Newer OpenAI reasoning models take max_completion_tokens and a fixed temperature.
       const strict = opts.id === 'openai' && /^(o\d|gpt-5)/.test(req.model);
@@ -255,6 +257,7 @@ export function providersFromEnv(env: NodeJS.ProcessEnv = process.env): Provider
         apiKey: env.LLM_API_KEY ?? 'none',
         models,
         rpm: Number(env.LLM_RPM ?? 60),
+        parallel: Number(env.LLM_PARALLEL ?? 0),
         jsonMode: env.LLM_JSON_MODE !== 'off',
       }),
       prefs: { fast: [models.fast], smart: [models.smart] },

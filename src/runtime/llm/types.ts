@@ -65,6 +65,8 @@ export interface LlmProvider {
   models: { fast: string; smart: string };
   /** Client-side request budget per minute. */
   rpm: number;
+  /** How many requests it works on at once. Others wait their turn here, before their timeout starts. */
+  parallel?: number;
   call(req: ProviderCall): Promise<ProviderAnswer>;
   listModels?(signal: AbortSignal): Promise<string[]>;
 }

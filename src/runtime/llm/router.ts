@@ -59,6 +59,7 @@ const MAX_RETRY_AFTER_MS = 2000;
 export class LlmRouter {
   private readonly breakers = new Map<string, Breaker>();
   private readonly buckets = new Map<string, Bucket>();
+  private readonly slots = new Map<string, { used: number; queue: (() => void)[] }>();
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
   private readonly random: () => number;
@@ -120,6 +121,20 @@ export class LlmRouter {
     return Math.ceil(((1 - b.tokens) / p.rpm) * 60_000);
   }
 
+  /** Waits for a free slot at a provider that only handles a few requests at once. Returns how to give it back. */
+  private async slot(p: LlmProvider): Promise<() => void> {
+    if (!p.parallel) return () => {};
+    const s = this.slots.get(p.id) ?? { used: 0, queue: [] };
+    this.slots.set(p.id, s);
+    if (s.used < p.parallel) s.used += 1;
+    else await new Promise<void>((go) => s.queue.push(go));
+    return () => {
+      const next = s.queue.shift();
+      if (next) next();
+      else s.used -= 1;
+    };
+  }
+
   private overDailyBudget(): boolean {
     const day = new Date(this.now()).toISOString().slice(0, 10);
     if (day !== this.day) {
@@ -165,6 +180,7 @@ export class LlmRouter {
       record(false, 429, 'injected by chaos panel: 429 rate_limited', true);
       throw new LlmHttpError('injected 429', 429, 600);
     }
+    const release = await this.slot(p);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(new Error('timeout')), this.timeoutMs[req.tier]);
     const onOuterAbort = () => ctl.abort(new Error('cancelled'));
@@ -192,6 +208,7 @@ export class LlmRouter {
       throw new LlmHttpError(msg, status);
     } finally {
       clearTimeout(timer);
+      release();
       meta.outer?.removeEventListener('abort', onOuterAbort);
     }
   }

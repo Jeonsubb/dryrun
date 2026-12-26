@@ -207,6 +207,23 @@ describe('structured output', () => {
     expect(ok.ok && ok.value.plans[0]!.actions[0]).toEqual({ name: 'restart_service', args: { service: 'catalog' } });
     expect(parseWith(DiagnoseSchema, '{"root_cause":"x","confidence":1,"plans":[]}').ok).toBe(false);
   });
+
+  it('does not throw a good diagnosis away because a side list is malformed', () => {
+    // The shape a 9B model really answered with: alternatives as plain sentences, one plan without actions.
+    const answer = {
+      root_cause: 'checkout 2.14.0 throws a NullPointerException in PriceCalculator.applyCoupon',
+      confidence: 0.95,
+      evidence: ['log:197', { id: 'change:1' }],
+      alternatives: ['The provider is down', { root_cause: 'Database locks' }, 7],
+      plans: [{ rationale: 'removes the buggy code', actions: [{ name: 'rollback_deploy', args: { service: 'checkout' } }] }, { rationale: 'wait and see' }],
+    };
+    const ok = parseWith(DiagnoseSchema, `<think>\n\n</think>\n\n${JSON.stringify(answer)}`);
+    expect(ok.ok && ok.value.alternatives.map((a) => a.cause)).toEqual(['The provider is down', 'Database locks']);
+    expect(ok.ok && ok.value.evidence).toEqual(['log:197']);
+    expect(ok.ok && ok.value.plans).toHaveLength(1);
+    const bad = parseWith(DiagnoseSchema, JSON.stringify({ ...answer, plans: [{ rationale: 'wait and see' }] }));
+    expect(!bad.ok && bad.error).toMatch(/no plan could be read.*actions: Required/);
+  });
 });
 
 describe('model router', () => {
@@ -249,6 +266,28 @@ describe('model router', () => {
     await r.complete(req);
     expect(bad.calls).toBe(1);
     expect(good.calls).toBe(2);
+  });
+
+  it('lets a small local model answer one request at a time, and starts the clock of the others later', async () => {
+    let now = 0;
+    let atOnce = 0;
+    const slow: LlmProvider = {
+      id: 'local',
+      models: { fast: 'm', smart: 'm' },
+      rpm: 1000,
+      parallel: 1,
+      async call({ signal }) {
+        atOnce = Math.max(atOnce, ++now);
+        await new Promise((r) => setTimeout(r, 60));
+        now -= 1;
+        if (signal.aborted) throw new Error('too late');
+        return { text: 'ok', inputTokens: 1, outputTokens: 1 };
+      },
+    };
+    const r = new LlmRouter({ providers: [slow], offline: () => 'offline', timeoutMs: { fast: 100, smart: 100 } });
+    const all = await Promise.all([1, 2, 3, 4].map(() => r.complete(req)));
+    expect(all.every((a) => a.text === 'ok')).toBe(true);
+    expect(atOnce).toBe(1);
   });
 
   it('switches to the offline planner when the run budget is spent', async () => {
