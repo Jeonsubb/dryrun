@@ -23,14 +23,17 @@ const CHARTS: ChartSpec[] = [
   { title: 'Orders waiting', series: ['queue.orders.depth'], max: (v) => Math.max(600, ...v), limit: 400, bad: 'above', show: (v) => String(Math.round(v)) },
 ];
 
+const latest = (spec: ChartSpec, state: State) => (state.hist[spec.series[0]!] ?? []).at(-1);
+const isMissed = (spec: ChartSpec, v: number | undefined) => v !== undefined && (spec.bad === 'below' ? v < spec.limit : v > spec.limit);
+
 function Chart({ spec, state }: { spec: ChartSpec; state: State }) {
   const values = state.hist[spec.series[0]!] ?? [];
   const n = state.historyPoints;
   const top = spec.max(values);
   const x = (i: number) => ((n - values.length + i) / (n - 1)) * W;
   const y = (v: number) => H - 3 - (Math.min(v, top) / top) * (H - 6);
-  const last = values[values.length - 1] ?? 0;
-  const isBad = spec.bad === 'below' ? last < spec.limit : last > spec.limit;
+  const last = latest(spec, state) ?? 0;
+  const isBad = isMissed(spec, last);
   const path = values.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
   const now = state.env?.t ?? 0;
   const span = (n - 1) * state.stride;
@@ -58,12 +61,14 @@ function Chart({ spec, state }: { spec: ChartSpec; state: State }) {
 export function Storefront({ state }: { state: State }) {
   const env = state.env;
   const paging = env?.alerts.filter((a) => a.severity === 'page') ?? [];
+  // An alert goes off once an objective has been missed for a while. Until then the charts are red already.
+  const missed = CHARTS.some((c) => isMissed(c, latest(c, state)));
   return (
     <section className="storefront" aria-label="Storefront">
       <div className="head">
         <h2>The storefront</h2>
-        <p className={paging.length ? 'alerts bad' : 'alerts'} aria-live="polite">
-          {!env ? '' : paging.length === 0 ? 'Every objective is met.' : paging.map((a) => a.title).join('. ') + '.'}
+        <p className={paging.length || missed ? 'alerts bad' : 'alerts'} aria-live="polite">
+          {!env ? '' : paging.length ? paging.map((a) => a.title).join('. ') + '.' : missed ? 'An objective is missed. No alert yet.' : 'Every objective is met.'}
         </p>
         <ul className="legend">
           <li className="fault">fault</li>
