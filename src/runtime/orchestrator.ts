@@ -184,7 +184,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       attempts,
     };
     const recorded = await ctx.step('outcome', () => outcome);
-    if (status !== 'recommended') {
+    if (status !== 'recommended' && ctx.deps.review !== false) {
       try {
         const events = ctx.deps.journal.read(ctx.runId);
         const facts: PostmortemFacts = {

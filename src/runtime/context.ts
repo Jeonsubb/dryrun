@@ -85,6 +85,8 @@ export interface RunDeps {
   limits?: Partial<RunBudget>;
   /** Skip the providers for this run (offline rule planner only). */
   offlineOnly?: boolean;
+  /** Set to false to skip the incident review. It is written after everything has been decided. */
+  review?: boolean;
   /** Set `cancelled` to stop the run at its next step. */
   signal?: { cancelled: boolean };
 }

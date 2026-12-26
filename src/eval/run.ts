@@ -3,6 +3,7 @@
  *
  *   npm run eval -- --system dryrun,single --seeds 3 --groups catalog,confounded,double
  *   npm run eval -- --offline            rule planner instead of a model
+ *   npm run eval -- --resume             continue where an interrupted evaluation stopped
  *
  * Scoring looks at the environment, not at what the agent says about itself:
  *   recovered  every paging objective is met ten minutes after the run ended
@@ -13,7 +14,7 @@
  *
  * Thinking time is billed: while a model is generating, the incident goes on.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { FAULT_BY_ID, planMatches } from '../world/faults.js';
 import { describeAction, type ActionCall } from '../world/actions.js';
@@ -80,7 +81,7 @@ if (!offline && ready.length === 0) {
   console.error('No model provider is configured. Set a key (see .env.example) or pass --offline.');
   process.exit(1);
 }
-const router = new LlmRouter({ providers: ready, offline: offlinePlanner, timeoutMs: { fast: 120_000, smart: 180_000 } });
+const router = new LlmRouter({ providers: ready, offline: offlinePlanner, timeoutMs: { fast: Number(process.env.LLM_TIMEOUT_FAST_S ?? 120) * 1000, smart: Number(process.env.LLM_TIMEOUT_SMART_S ?? 180) * 1000 } });
 const models = ready.map((p) => `${p.id}: fast=${p.models.fast} smart=${p.models.smart}`);
 
 async function trial(system: System, s: Scenario, seed: number): Promise<Trial> {
@@ -97,7 +98,7 @@ async function trial(system: System, s: Scenario, seed: number): Promise<Trial> 
   let error: string | undefined;
   try {
     if (system === 'dryrun') {
-      const out = await superviseRun(runId, { ...deps, limits: { maxCalls: 40, maxTokens: 400_000 } });
+      const out = await superviseRun(runId, { ...deps, review: false, limits: { maxCalls: 40, maxTokens: 400_000 } });
       status = out.status;
       rootCause = out.rootCause;
       inEffect = out.inEffect;
@@ -141,14 +142,20 @@ async function trial(system: System, s: Scenario, seed: number): Promise<Trial> 
 }
 
 const chosen = SCENARIOS.filter((s) => groups.includes(s.group) && (!only || s.id.includes(only)));
-const trials: Trial[] = [];
+mkdirSync(outDir, { recursive: true });
+const jsonFile = path.join(outDir, `${label}.json`);
+const trials: Trial[] = args.includes('--resume') && existsSync(jsonFile) ? (JSON.parse(readFileSync(jsonFile, 'utf8')) as { trials: Trial[] }).trials : [];
+const save = () =>
+  writeFileSync(jsonFile, `${JSON.stringify({ generatedAt: new Date().toISOString(), offline, models, seeds, billScale, scenarios: chosen.map((s) => s.id), trials }, null, 1)}\n`);
 console.log(`${chosen.length} scenarios x ${seeds} seeds x ${systems.join(', ')}${offline ? ' (offline rule planner)' : ` on ${models.join('; ')}`}`);
 for (const s of chosen) {
   for (let i = 0; i < seeds; i++) {
     const seed = 101 + i * 37;
     for (const system of systems) {
+      if (trials.some((t) => t.system === system && t.scenario === s.id && t.seed === seed)) continue;
       const t = await trial(system, s, seed);
       trials.push(t);
+      save();
       console.log(
         `${t.recovered ? 'ok  ' : 'FAIL'} ${t.correct ? 'correct' : 'wrong  '} ${system.padEnd(6)} ${s.id.padEnd(34)} seed ${String(seed).padEnd(4)} ${t.status.padEnd(10)} rec=${t.recoveryS ?? '-'}s calls=${t.modelCalls}+${t.offlineCalls} ${Math.round(t.wallMs / 1000)}s ${t.plan.join(' + ') || '(no change)'}${t.error ? ` ERROR ${t.error}` : ''}`,
       );
@@ -176,12 +183,8 @@ for (const g of [...groups, 'all'] as (Group | 'all')[]) {
   }
 }
 console.log(`\n${rows.join('\n')}`);
-mkdirSync(outDir, { recursive: true });
+save();
 const stamp = new Date().toISOString();
-writeFileSync(
-  path.join(outDir, `${label}.json`),
-  JSON.stringify({ generatedAt: stamp, offline, models, seeds, billScale, scenarios: chosen.map((s) => s.id), trials }, null, 1),
-);
 writeFileSync(
   path.join(outDir, `${label}.md`),
   `# Evaluation: ${label}\n\nGenerated ${stamp} by \`npm run eval -- ${args.join(' ')}\`.\n\n${offline ? 'Planner: offline rule table (no model).' : `Models: ${models.join('; ')}`}\n\n${chosen.length} scenarios, ${seeds} seed(s) each.${billScale === 1 ? '' : ` Thinking time was billed to the incident at ${billScale}x real time.`}\n\n${rows.join('\n')}\n`,
