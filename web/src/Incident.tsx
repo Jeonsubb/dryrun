@@ -72,7 +72,8 @@ function rehearsalTitle(data: RehearsalData): string {
   if (data.key.startsWith('undo')) return 'Rehearsed taking the change back';
   if (data.key.includes('recheck')) return 'Rehearsed the approved plan again, because time had passed';
   if (data.key.startsWith('gate')) return best ? `Before applying: rehearsed "${sayPlan(best.plan)}" again. It holds.` : 'Before applying: rehearsed the plan again. It does not fix it.';
-  return best ? `Rehearsed ${data.branches.length} plan${data.branches.length === 1 ? '' : 's'}. "${sayPlan(best.plan)}" holds.` : `Rehearsed ${data.branches.length} plans. None of them fixes it.`;
+  const n = data.branches.length;
+  return `Rehearsed ${n} plan${n === 1 ? '' : 's'}. ${best ? `"${sayPlan(best.plan)}" holds.` : n === 1 ? 'It does not fix it.' : 'None of them fixes it.'}`;
 }
 
 /** The rehearsal that decided what was applied: the last full one, not a re-check or an undo check. */
