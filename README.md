@@ -80,7 +80,7 @@ set_config(service="shop", key="pool_size", value=16)  ###.........############ 
                                                        one character per second, # = an alert is firing
 ```
 
-Then it applies the rollback to the running shop, which was healthy again after 4 seconds. Four different faults, the raw measurements and what this does not prove: [docs/live](docs/live).
+Then it applies the rollback to the running shop, which was healthy again after 4 seconds. These are real processes, so the seconds differ a little from run to run. In the video the restart lasts 9 seconds. Four different faults, the raw measurements and what this does not prove: [docs/live](docs/live).
 
 ## Tests
 
