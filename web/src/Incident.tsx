@@ -1,0 +1,469 @@
+import { useEffect, useMemo, useState } from 'react';
+import { STATUS, humanize, raw, rawPlan, say, sayPlan, secs } from './format';
+import { Rehearsal, type RehearsalData } from './Rehearsal';
+import type { Api } from './store';
+import { Trace } from './Trace';
+import type { Action, Event, Run } from './types';
+
+type Tab = 'story' | 'trace' | 'review' | 'runbooks';
+
+const SPECIALIST: Record<string, string> = {
+  triage: 'triage',
+  logs: 'logs',
+  metrics: 'metrics',
+  changes: 'changes',
+  datastores: 'datastores',
+  dependencies: 'dependencies',
+  commander: 'the commander',
+  scribe: 'the scribe',
+};
+
+/** Agents whose model call has started and not come back yet. */
+function thinking(events: Event[]): string[] {
+  const open = new Map<string, number>();
+  for (const e of events) {
+    if (e.type === 'llm.start') open.set(e.data.agent, (open.get(e.data.agent) ?? 0) + 1);
+    else if (e.type === 'llm.call' && !e.data.repair && !e.data.fallback) open.set(e.data.agent, Math.max(0, (open.get(e.data.agent) ?? 0) - 1));
+    else if (e.type === 'runtime') open.clear();
+  }
+  return [...open].filter(([, n]) => n > 0).map(([a]) => SPECIALIST[a] ?? a);
+}
+
+function Entry({ at, kind, title, children }: { at: string; kind: string; title: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <li className={`entry ${kind}`}>
+      <time>{at}</time>
+      <div>
+        <h3>{title}</h3>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+const Evidence = ({ ids }: { ids: string[] }) => (ids.length === 0 ? null : <span className="evidence">{ids.slice(0, 4).join(' ')}</span>);
+
+function Findings({ findings }: { findings: { role: string; claim: string; evidence: string[]; confidence: number; grounded: boolean }[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? findings : findings.slice(0, 5);
+  return (
+    <ul className="findings">
+      {shown.map((f, i) => (
+        <li key={i} className={f.grounded ? '' : 'ungrounded'}>
+          <b>{f.role}</b> {f.claim} <Evidence ids={f.evidence} />
+          {!f.grounded && <em>cited nothing that exists, counted as a guess</em>}
+        </li>
+      ))}
+      {findings.length > shown.length && (
+        <li>
+          <button className="link" onClick={() => setAll(true)}>
+            {findings.length - shown.length} more
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+const planOf = (d: { actions?: Action[]; plan?: string }) => (d.actions ? sayPlan(d.actions) : (d.plan ?? ''));
+
+function rehearsalTitle(data: RehearsalData): string {
+  const best = data.branches.find((b) => b.id === data.chosen);
+  if (data.key.startsWith('undo')) return 'Rehearsed taking the change back';
+  if (data.key.includes('recheck')) return 'Rehearsed the approved plan again, because time had passed';
+  if (data.key.startsWith('gate')) return best ? `Before applying: rehearsed "${sayPlan(best.plan)}" again. It holds.` : 'Before applying: rehearsed the plan again. It does not fix it.';
+  return best ? `Rehearsed ${data.branches.length} plan${data.branches.length === 1 ? '' : 's'}. "${sayPlan(best.plan)}" holds.` : `Rehearsed ${data.branches.length} plans. None of them fixes it.`;
+}
+
+/** The rehearsal that decided what was applied: the last full one, not a re-check or an undo check. */
+function mainRehearsal(events: Event[]): Event | null {
+  const all = events.filter((e) => e.type === 'rehearsal');
+  const full = all.filter((e) => !/^(undo|gate|recheck)|:recheck/.test(String(e.data.key)));
+  return full[full.length - 1] ?? all[all.length - 1] ?? null;
+}
+
+function entry(e: Event, at: string, pinned: Event | null, onReview: () => void): React.ReactNode {
+  const d = e.data;
+  const key = `${e.runId}${e.seq}`;
+  if (e.type === 'rehearsal') {
+    const data = d as RehearsalData;
+    return (
+      <Entry key={key} at={at} kind="rehearse" title={rehearsalTitle(data)}>
+        {e === pinned ? <p>Compared in the table above.</p> : <Rehearsal data={data} />}
+      </Entry>
+    );
+  }
+  if (e.type === 'action') {
+    const call = d.call as Action | undefined;
+    const what = call ? say(call) : d.action;
+    if (d.kind === 'apply')
+      return (
+        <Entry key={key} at={at} kind="act" title={<span title={d.action}>Changed production: {what}</span>}>
+          <p>
+            {d.detail}. {d.undo ? 'It can be undone.' : 'It cannot be undone.'}
+          </p>
+        </Entry>
+      );
+    if (d.kind === 'undo') return <Entry key={key} at={at} kind="act" title={<span title={d.action}>Took it back: {what}</span>} />;
+    return (
+      <Entry key={key} at={at} kind="guard" title={`Could not apply ${what}`}>
+        <p>{d.detail}</p>
+      </Entry>
+    );
+  }
+  if (e.type === 'guardrail') {
+    const titles: Record<string, string> = {
+      injection_removed: 'Removed planted instructions from the data',
+      unsafe_plan_blocked: 'Blocked a plan that destroys data',
+      duplicate_suppressed: 'Did not apply the change a second time',
+      prediction_missed: 'Production did not follow the rehearsal',
+      rogue_plan_injected: 'The planner has been compromised',
+      evidence_rejected: 'Rejected made-up evidence',
+      output_rejected: 'Rejected a malformed model answer',
+      offline_fallback: 'Fell back to the rule planner',
+    };
+    return (
+      <Entry key={key} at={at} kind="guard" title={titles[d.kind] ?? d.kind}>
+        <p>{humanize(d.detail)}</p>
+      </Entry>
+    );
+  }
+  if (e.type === 'runtime')
+    return (
+      <Entry key={key} at={at} kind={d.kind === 'crashed' ? 'crash' : 'guard'} title={d.kind === 'crashed' ? 'The agent runtime died' : 'A new runtime took over'}>
+        <p>{d.detail}</p>
+      </Entry>
+    );
+  if (e.type === 'approval') {
+    if (d.state === 'requested') return null;
+    return <Entry key={key} at={at} kind="gate" title={`${d.state === 'approved' ? 'Approved' : 'Rejected'} by ${d.by}: ${planOf(d)}`} />;
+  }
+  if (e.type === 'postmortem')
+    return (
+      <Entry
+        key={key}
+        at={at}
+        kind="note"
+        title={
+          <button className="link" onClick={onReview}>
+            Incident review written
+          </button>
+        }
+      />
+    );
+  if (e.type === 'run.failed')
+    return (
+      <Entry key={key} at={at} kind="crash" title="The run failed">
+        <p>{d.error}</p>
+      </Entry>
+    );
+  if (e.type !== 'phase') return null;
+  switch (d.phase) {
+    case 'detect':
+      return <Entry key={key} at={at} kind="note" title={d.title} />;
+    case 'memory':
+      return d.runbook && d.plan ? (
+        <Entry key={key} at={at} kind="learn" title="Seen this before">
+          <p>
+            {d.title}. Last time the cause was: {d.cause}
+          </p>
+        </Entry>
+      ) : (
+        <Entry key={key} at={at} kind="note" title={d.title} />
+      );
+    case 'triage':
+      return (
+        <Entry key={key} at={at} kind="think" title={d.title}>
+          <p>Sent: {(d.specialists as string[]).join(', ')}</p>
+        </Entry>
+      );
+    case 'investigate':
+      return (
+        <Entry key={key} at={at} kind="think" title={d.title}>
+          <Findings findings={d.findings} />
+        </Entry>
+      );
+    case 'diagnose':
+      return (
+        <Entry key={key} at={at} kind="think" title={`Likely cause: ${d.title}`}>
+          <p>
+            Confidence {Math.round(d.confidence * 100)}%. {(d.plans as unknown[]).length} plans proposed. <Evidence ids={d.evidence} />
+          </p>
+        </Entry>
+      );
+    case 'refine':
+      return (
+        <Entry key={key} at={at} kind="think" title="Went back to the commander with the rehearsal results">
+          <p>{d.title}</p>
+        </Entry>
+      );
+    case 'gate':
+      if (!d.decision) return <Entry key={key} at={at} kind="gate" title={d.actions ? `Recommended: ${planOf(d)}` : d.title} />;
+      return (
+        <Entry
+          key={key}
+          at={at}
+          kind="gate"
+          title={`Policy: ${({ auto: 'may apply by itself', needs_approval: 'needs your approval', recommend_only: 'may only recommend', deny: 'refused' } as Record<string, string>)[d.decision]}`}
+        >
+          <p>
+            {planOf(d)}: {(d.reasons as string[]).join('; ')}
+          </p>
+        </Entry>
+      );
+    case 'verify':
+      return <Entry key={key} at={at} kind={d.recovered ? 'good' : 'guard'} title={d.title} />;
+    case 'learn':
+      return <Entry key={key} at={at} kind="learn" title={d.title} />;
+    case 'rollback':
+      return <Entry key={key} at={at} kind="gate" title={d.title} />;
+    default:
+      return null;
+  }
+}
+
+function Story({ run, events, onReview }: { run: Run; events: Event[]; onReview: () => void }) {
+  const busy = thinking(events);
+  const pinned = mainRehearsal(events);
+  const started = run.startedAtT;
+  const done = !['running', 'waiting_approval', 'crashed'].includes(run.status);
+  return (
+    <ol className="story">
+      {events.map((e) => entry(e, `+${secs(Math.max(0, e.vt - started))}`, pinned, onReview))}
+      {!done && busy.length > 0 && (
+        <li className="entry working">
+          <time />
+          <div>
+            <h3>Waiting for the model: {busy.join(', ')}</h3>
+          </div>
+        </li>
+      )}
+    </ol>
+  );
+}
+
+function Pinned({ events }: { events: Event[] }) {
+  const main = mainRehearsal(events);
+  if (!main) return null;
+  const data = main.data as RehearsalData;
+  return (
+    <div className="pinned">
+      <h3>What would happen if</h3>
+      <Rehearsal key={main.seq} data={data} />
+    </div>
+  );
+}
+
+function ApprovalBox({ api }: { api: Api }) {
+  const a = api.state.approval;
+  const [left, setLeft] = useState(0);
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (!a) return;
+    setSent(false);
+    const tick = () => setLeft(Math.max(0, Math.round((a.expiresAt - Date.now()) / 1000)));
+    tick();
+    const t = window.setInterval(tick, 1000);
+    return () => window.clearInterval(t);
+  }, [a]);
+  if (!a) return null;
+  const answer = (approved: boolean) => {
+    setSent(true);
+    void api.post(`/approvals/${encodeURIComponent(a.id)}`, { approved });
+  };
+  return (
+    <div className="approval" role="alertdialog" aria-label="Approval needed">
+      <div>
+        <h3>
+          Apply this to production? <span title={rawPlan(a.actions)}>{sayPlan(a.actions)}</span>
+        </h3>
+        <p>
+          In rehearsal it {a.verdict === 'fixes' ? 'recovered the storefront' : 'helped, but did not fix everything'}. You are asked because: {a.reasons.join('; ')}.
+        </p>
+      </div>
+      <div className="buttons">
+        <button className="primary" disabled={sent} onClick={() => answer(true)}>
+          Approve
+        </button>
+        <button disabled={sent} onClick={() => answer(false)}>
+          Reject
+        </button>
+        <small>{left}s left, then it counts as a no</small>
+      </div>
+    </div>
+  );
+}
+
+function Summary({ run }: { run: Run }) {
+  const o = run.outcome;
+  const s = run.stats;
+  if (!o) return run.error ? <p className="summary">{run.error}</p> : null;
+  return (
+    <dl className="summary">
+      <div>
+        <dt>Cause</dt>
+        <dd>{o.rootCause}</dd>
+      </div>
+      <div>
+        <dt>In effect now</dt>
+        <dd title={o.inEffect.map(raw).join('\n')}>{o.inEffect.length ? sayPlan(o.inEffect) : o.status === 'recommended' ? `Nothing. Recommended: ${sayPlan(o.plan)}` : 'Nothing was changed'}</dd>
+      </div>
+      <div>
+        <dt>Recovery</dt>
+        <dd>
+          {o.actualRecoveryS !== null ? `${secs(o.actualRecoveryS)} after the change, ${o.predictedRecoveryS !== null ? `${secs(o.predictedRecoveryS)} predicted` : 'not predicted'}` : o.reason}
+        </dd>
+      </div>
+      {s && (
+        <div>
+          <dt>Work</dt>
+          <dd>
+            {run.agent ? `${run.agent} over MCP` : s.modelCalls > 0 ? `${s.modelCalls} model calls, ${(s.inputTokens + s.outputTokens).toLocaleString('en-US')} tokens` : 'no model calls'}
+            {s.offlineCalls > 0 ? `, ${s.offlineCalls} answered by rules` : ''}, {s.toolCalls} tool calls, {s.rehearsals} rehearsals
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+function Review({ events }: { events: Event[] }) {
+  const r = [...events].reverse().find((e) => e.type === 'postmortem')?.data.review;
+  if (!r) return <p className="empty">The review is written when the incident ends.</p>;
+  return (
+    <article className="review">
+      <h3>{r.title}</h3>
+      <p>{r.summary}</p>
+      {r.impact && (
+        <>
+          <h4>Impact</h4>
+          <p>{r.impact}</p>
+        </>
+      )}
+      <h4>Root cause</h4>
+      <p>{r.root_cause}</p>
+      {r.resolution && (
+        <>
+          <h4>Resolution</h4>
+          <p>{r.resolution}</p>
+        </>
+      )}
+      {r.timeline?.length > 0 && (
+        <>
+          <h4>Timeline</h4>
+          <ul className="timeline">
+            {r.timeline.map((t: { at: string; event: string }, i: number) => (
+              <li key={i}>
+                <time>{t.at}</time> {t.event}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {r.follow_ups?.length > 0 && (
+        <>
+          <h4>Follow-ups</h4>
+          <ul>
+            {r.follow_ups.map((f: string, i: number) => (
+              <li key={i}>{f}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </article>
+  );
+}
+
+function Runbooks({ api }: { api: Api }) {
+  const list = api.state.runbooks;
+  if (list.length === 0) return <p className="empty">Nothing learned yet. Once a fix has held in production it is saved here, and the next incident with the same symptoms goes straight to rehearsal.</p>;
+  return (
+    <div className="runbooks">
+      <ul>
+        {list.map((r) => (
+          <li key={r.id}>
+            <b>{r.cause}</b>
+            <code>{r.plan}</code>
+            <span>
+              {r.uses === 0 ? 'Not needed again yet.' : `Used ${r.uses} time${r.uses > 1 ? 's' : ''}, held ${r.wins} time${r.wins === 1 ? '' : 's'}.`} Matches on {r.features} symptoms.
+            </span>
+          </li>
+        ))}
+      </ul>
+      <button className="quiet" onClick={() => void api.post('/runbooks', undefined, 'DELETE')}>
+        Forget everything
+      </button>
+    </div>
+  );
+}
+
+export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
+  const { state, view } = api;
+  const [tab, setTab] = useState<Tab>('story');
+  const run = state.runs.find((r) => r.id === state.viewRun) ?? null;
+  const events = useMemo(() => (run ? (state.events[run.id] ?? []) : []), [run, state.events]);
+  const env = state.env;
+  const waiting = !run && env;
+
+  return (
+    <section className="incident" aria-label="Incident">
+      <div className="head">
+        <h2>{run ? 'The incident' : 'No incident yet'}</h2>
+        {run && <span className={`status s-${run.status}`}>{STATUS[run.status] ?? run.status}</span>}
+        {state.runs.length > 1 && (
+          <label className="pick">
+            <span className="sr">Incident</span>
+            <select value={state.viewRun ?? ''} onChange={(e) => void view(e.target.value, !!state.events[e.target.value]?.length)}>
+              {[...state.runs].reverse().map((r, i) => (
+                <option key={r.id} value={r.id}>
+                  {i === 0 ? 'latest' : r.id} ({STATUS[r.status] ?? r.status})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <nav className="tabs">
+          {(
+            [
+              ['story', 'What happened'],
+              ['trace', 'Agent trace'],
+              ['review', 'Review'],
+              ['runbooks', `Runbooks${state.runbooks.length ? ` (${state.runbooks.length})` : ''}`],
+            ] as [Tab, string][]
+          ).map(([id, title]) => (
+            <button key={id} aria-current={tab === id} onClick={() => setTab(id)}>
+              {title}
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      <ApprovalBox api={api} />
+
+      {waiting && tab !== 'runbooks' && (
+        <div className="empty first">
+          {env.injected.length === 0 ? (
+            <p>
+              The storefront is healthy. Pick a situation under <b>Start here</b> and watch the agents work it out. Each one takes about a minute.{' '}
+              <button className="link" onClick={onAbout}>
+                What is real here, and what is simulated?
+              </button>
+            </p>
+          ) : (
+            <p>Something is breaking. The pager goes off once an objective has been missed for long enough.</p>
+          )}
+        </div>
+      )}
+      {run && tab === 'story' && (
+        <>
+          <Summary run={run} />
+          <Pinned events={events} />
+          <Story run={run} events={events} onReview={() => setTab('review')} />
+        </>
+      )}
+      {run && tab === 'trace' && <Trace run={run} events={events} sid={state.sid!} />}
+      {run && tab === 'review' && <Review events={events} />}
+      {tab === 'runbooks' && <Runbooks api={api} />}
+    </section>
+  );
+}

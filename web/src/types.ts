@@ -1,0 +1,111 @@
+export type Mode = 'observe' | 'supervised' | 'autonomous';
+
+export interface Action {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface Event {
+  runId: string;
+  seq: number;
+  ts: number;
+  /** Simulated time of the environment, in seconds. */
+  vt: number;
+  type: string;
+  // Event payloads differ per type; the views narrow what they read.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any;
+}
+
+export interface EnvState {
+  t: number;
+  mode: Mode;
+  speed: number;
+  services: { id: string; version: string; replicas: number; status: string; memPct: number; readyPct: number }[];
+  endpoints: Record<string, { rps: number; ok: number; p95: number }>;
+  alerts: { id: string; title: string; severity: 'page' | 'warn'; forS: number }[];
+  flags: Record<string, string | boolean>;
+  queue: { depth: number; dlq: number };
+  db: { cpu: number; diskPct: number };
+  psp: { selected: string; primary: string; backup: string };
+  orders: { accepted: number; fulfilled: number; lost: number };
+  point: Record<string, number>;
+  injected: { id: string; title: string; agoS: number }[];
+  chaos: Record<string, unknown> & { logInjection: boolean; modelGap: string; crash: string | null };
+  run: { id: string; status: string } | null;
+  hold: boolean;
+}
+
+export interface Outcome {
+  status: string;
+  reason: string;
+  rootCause: string;
+  confidence: number;
+  source: string;
+  plan: Action[];
+  inEffect: Action[];
+  rolledBack: Action[];
+  predictedRecoveryS: number | null;
+  actualRecoveryS: number | null;
+  attempts: number;
+}
+
+export interface Run {
+  id: string;
+  status: string;
+  startedAt: number;
+  startedAtT: number;
+  outcome: Outcome | null;
+  stats: { modelCalls: number; offlineCalls: number; inputTokens: number; outputTokens: number; toolCalls: number; guardrails: number; rehearsals: number; crashes: number } | null;
+  error: string | null;
+  agent?: string;
+}
+
+export interface Approval {
+  id: string;
+  runId: string;
+  plan: string;
+  actions: Action[];
+  reasons: string[];
+  tier: number;
+  verdict: string;
+  expiresAt: number;
+}
+
+export interface Runbook {
+  id: string;
+  cause: string;
+  plan: string;
+  uses: number;
+  wins: number;
+  features: number;
+}
+
+export interface Meta {
+  providers: { provider: string; fast: string; smart: string; circuit: string }[];
+  offlineOnly: boolean;
+  faults: { id: string; title: string; blurb: string; group: string }[];
+  chaos: { id: string; title: string; blurb: string }[];
+  scenarios: { id: string; title: string; blurb: string }[];
+  objectives: { id: string; title: string; severity: string; series: string; op: '<' | '>'; threshold: number }[];
+}
+
+export interface Branch {
+  id: number;
+  plan: Action[];
+  label: string;
+  origin: 'proposed' | 'single' | 'composed' | 'minimized' | 'baseline';
+  verdict: 'fixes' | 'relapses' | 'improves' | 'no_effect' | 'worsens' | 'unsafe' | 'invalid';
+  error: string | null;
+  maxTier: number;
+  reversible: boolean;
+  containment: boolean;
+  timeToRecoverS: number | null;
+  relapseAtS: number | null;
+  healthySeconds: number;
+  ordersLost: number;
+  strip: string;
+  copies: number;
+  held: number;
+  failedWith: string[];
+}
