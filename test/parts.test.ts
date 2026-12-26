@@ -135,7 +135,7 @@ describe('what the agents get to see', () => {
   });
 
   // A small model on a laptop needed eight minutes to ask for "the last 300 seconds". All of
-  // them were trouble by then, and it reported that checkout had always been this bad.
+  // them were trouble by then, and it took the failures for older than the release behind them.
   it('shows a metric from before the trouble, however late somebody asks for it', () => {
     const w = brokenWorld('bad_deploy');
     advance(w, 600);
