@@ -47,7 +47,21 @@ function outcome(b: LiveBranch): string {
   if (b.verdict === 'invalid') return paint(90, `not usable: ${b.error}`);
   return paint(31, { no_effect: 'still broken', improves: 'better, still broken', worsens: 'worse', unsafe: 'loses orders' }[b.verdict as 'no_effect']);
 }
-const strip = (b: LiveBranch) => [...b.strip].map((c) => (c === '1' ? paint(31, '#') : paint(32, '.'))).join('');
+
+/** The comparison table. On a terminal it is drawn again every second while the copies are being watched. */
+let drawn = 0;
+function table(rows: { label: string; strip: string; outcome?: string }[]): void {
+  const width = Math.max(...rows.map((r) => r.label.length));
+  const marks = (s: string) => [...s].map((c) => (c === '1' ? paint(31, '#') : paint(32, '.'))).join('') + ' '.repeat(HORIZON_S - s.length);
+  if (drawn > 0) process.stdout.write(`\x1b[${drawn}A`);
+  else console.log('');
+  for (const r of rows) console.log(`${drawn > 0 ? '\x1b[2K' : ''}         ${r.label.padEnd(width)}  ${marks(r.strip)}  ${r.outcome ?? ''}`);
+  drawn = rows.length;
+  if (rows.every((r) => r.outcome)) {
+    drawn = 0;
+    console.log(`         ${''.padEnd(width)}  ${paint(90, 'one character per second, # = an alert is firing')}\n`);
+  }
+}
 
 async function incident(id: string): Promise<Record<string, unknown>> {
   const fault = FAULTS[id]!;
@@ -77,11 +91,8 @@ async function incident(id: string): Promise<Record<string, unknown>> {
     say(paint(31, `ALERT  ${names(alerts())}`));
 
     const plans = production.candidates().map((c) => [c]);
-    const report = await rehearseLive(production, load, plans, { horizonS: HORIZON_S, warmupS: 25, replayMs: 10_000, dir, firstPort: port + 1, say });
-    const width = Math.max(...report.branches.map((b) => b.label.length));
-    console.log('');
-    for (const b of [report.baseline, ...report.branches]) console.log(`         ${b.label.padEnd(width)}  ${strip(b)}  ${outcome(b)}`);
-    console.log(`         ${''.padEnd(width)}  ${paint(90, `one character per second, # = an alert is firing`)}\n`);
+    const report = await rehearseLive(production, load, plans, { horizonS: HORIZON_S, warmupS: 25, replayMs: 10_000, dir, firstPort: port + 1, say, ...(process.stdout.isTTY ? { watch: table } : {}) });
+    table([report.baseline, ...report.branches].map((b) => ({ label: b.label, strip: b.strip, outcome: outcome(b) })));
 
     const base = { fault: id, title: fault.title, startedAt: new Date().toISOString(), rps: RPS, products: PRODUCTS, dbMb: report.dbMb, copyMs: report.copyMs, rehearsalS: report.wallS, baseline: report.baseline, branches: report.branches };
     if (!report.chosen) {

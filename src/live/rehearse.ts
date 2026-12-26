@@ -22,6 +22,8 @@ export interface LiveOptions {
   dir: string;
   firstPort: number;
   say: (line: string) => void;
+  /** Called while the copies are being watched, with what each one has shown so far: 1 for a second with an alert. */
+  watch?: (rows: { label: string; strip: string }[]) => void;
 }
 
 export interface LiveBranch extends BranchResult {
@@ -85,7 +87,16 @@ export async function rehearseLive(production: Target, load: Load, plans: Action
         }
       }),
     );
-    while (loads.some((l, i) => l.seconds.length < from[i]! + o.horizonS)) await sleep(100);
+    const label = (plan: ActionCall[]) => (plan.length === 0 ? 'do nothing' : plan.map(describeAction).join(' + '));
+    while (loads.some((l, i) => l.seconds.length < from[i]! + o.horizonS)) {
+      await sleep(100);
+      o.watch?.(
+        all.map((plan, i) => ({
+          label: label(plan),
+          strip: Array.from({ length: Math.min(o.horizonS, loads[i]!.seconds.length - from[i]!) }, (_, k) => (firing(loads[i]!.seconds, from[i]! + k).length > 0 ? '1' : '0')).join(''),
+        })),
+      );
+    }
 
     let baseline: LiveBranch | null = null;
     const branches: LiveBranch[] = [];
@@ -105,7 +116,7 @@ export async function rehearseLive(production: Target, load: Load, plans: Action
         verdict: error ? 'invalid' : j.verdict,
         id: i,
         plan,
-        label: plan.length === 0 ? 'do nothing' : plan.map(describeAction).join(' + '),
+        label: label(plan),
         origin: i === 0 ? 'baseline' : 'proposed',
         error,
         maxTier: Math.max(1, ...plan.map((c) => LIVE_TIERS[c.name] ?? 3)) as Tier,
