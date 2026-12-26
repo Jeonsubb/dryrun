@@ -268,7 +268,7 @@ export function recentChanges(w: World, args: { since_s?: number }): Observation
     .filter((c) => c.t > since)
     .slice(-25)
     .reverse()
-    .map((c) => ({ evidence: `change:${c.id}`, t_ago_s: w.t - c.t, happened: fromTrouble(w, c.t), kind: c.kind, target: c.target, detail: c.detail, actor: c.actor }));
+    .map((c) => ({ evidence: `change:${c.id}`, t_ago_s: w.t - c.t, happened: fromTrouble(w, c.t), kind: c.kind, target: c.target, detail: c.detail, actor: c.actor, ...(c.actor.startsWith('dryrun') ? { note: 'made while handling this incident, so it did not start it' } : {}) }));
   return { data: { looked_back_s: w.t - since, changes_newest_first: changes }, evidence: changes.map((c) => c.evidence) };
 }
 

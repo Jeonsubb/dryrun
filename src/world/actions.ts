@@ -343,6 +343,21 @@ export function validateAction(call: ActionCall): { name: ActionName; args: Reco
   return { name: call.name, args: parsed.data, tier: s.tier(parsed.data) };
 }
 
+/**
+ * Small models write numbers and booleans as strings ("5", "true"). When the setting that is
+ * changed holds the other type and the text says exactly one value of it, take that value.
+ */
+export function typedCall(w: World, call: ActionCall): ActionCall {
+  const a = (call.args ?? {}) as { flag?: unknown; service?: unknown; key?: unknown; value?: unknown };
+  if (typeof a.value !== 'string') return call;
+  const now =
+    call.name === 'set_flag' ? w.flags[String(a.flag)] : call.name === 'set_config' ? w.services[a.service as ServiceId]?.config[String(a.key)] : undefined;
+  const text = a.value.trim();
+  if (typeof now === 'number' && /^\d+(\.\d+)?$/.test(text)) return { ...call, args: { ...call.args, value: Number(text) } };
+  if (typeof now === 'boolean' && /^(true|false)$/.test(text)) return { ...call, args: { ...call.args, value: text === 'true' } };
+  return call;
+}
+
 export interface ApplyResult extends ActionOutcome {
   name: ActionName;
   args: Record<string, unknown>;
@@ -357,7 +372,7 @@ export interface ApplyResult extends ActionOutcome {
  * returns the first result without touching the world again.
  */
 export function applyAction(w: World, call: ActionCall, opts: { actor: string; key?: string }): ApplyResult {
-  const v = validateAction(call);
+  const v = validateAction(typedCall(w, call));
   if (opts.key && w.appliedOps[opts.key]) {
     const prior = w.appliedOps[opts.key]!;
     return { ...(prior.result as ApplyResult), replayed: true };

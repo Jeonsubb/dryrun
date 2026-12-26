@@ -66,6 +66,18 @@ describe('when the rehearsal is wrong', () => {
     const second = ofType(events, 'llm.call').filter((d) => d.task === 'diagnose')[1]!;
     expect(String(second.prompt)).toContain('Already tried in production');
   });
+
+  it('tells the second investigation which trouble came from its own change', async () => {
+    const w = brokenWorld('psp_key_expired', (x) => (x.modelGap = { state: 'armed' }));
+    const { events } = await runOn(w);
+    const calls = ofType(events, 'llm.call');
+    const triage = calls.filter((d) => d.task === 'triage').map((d) => String(d.prompt));
+    expect(triage[0]).not.toContain('What Dryrun already did');
+    expect(triage[1]).toContain('comes from this change and not from the cause');
+    expect(triage[1]).toContain('Firing before it: "Checkout success rate below 97%"');
+    const changes = calls.filter((d) => d.agent === 'changes').map((d) => String(d.prompt));
+    expect(changes.at(-1)).toContain('made while handling this incident, so it did not start it');
+  });
 });
 
 describe('when nothing in the catalog is enough', () => {

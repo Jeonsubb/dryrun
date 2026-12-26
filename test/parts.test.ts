@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { openAiCompatible, pickModel } from '../src/runtime/llm/providers.js';
 import { applyAction, ActionError } from '../src/world/actions.js';
 import { forkForRehearsal, forkWorld, advance, health } from '../src/world/world.js';
-import { rehearse } from '../src/runtime/rehearsal.js';
+import { planKey, rehearse } from '../src/runtime/rehearsal.js';
 import { decide } from '../src/runtime/policy.js';
 import { redactInjection, sanitize, ToolRunner } from '../src/runtime/tools.js';
 import { newChaos } from '../src/runtime/context.js';
@@ -10,7 +10,7 @@ import { extractJson, parseWith } from '../src/runtime/llm/json.js';
 import { LlmRouter } from '../src/runtime/llm/router.js';
 import { LlmHttpError, type LlmProvider, type LlmRequest } from '../src/runtime/llm/types.js';
 import { MemoryJournal, SqliteJournal } from '../src/runtime/journal.js';
-import { DiagnoseSchema } from '../src/runtime/agents.js';
+import { DiagnoseSchema, digestBranch } from '../src/runtime/agents.js';
 import { INJECTION_TEXT } from '../src/world/faults.js';
 import { getAlerts, logPatterns, recentChanges } from '../src/world/observe.js';
 import { brokenWorld, healthyWorld } from './helpers.js';
@@ -52,7 +52,38 @@ describe('simulator', () => {
   });
 });
 
+describe('values written by a small model', () => {
+  it('reads "80" and "true" as what the setting holds, and still rejects nonsense', () => {
+    const w = healthyWorld();
+    applyAction(w, { name: 'set_config', args: { service: 'payments', key: 'psp_retries', value: '3' } }, { actor: 't' });
+    applyAction(w, { name: 'set_flag', args: { flag: 'debug_sql_logging', value: 'true' } }, { actor: 't' });
+    expect(w.services.payments.config.psp_retries).toBe(3);
+    expect(w.flags.debug_sql_logging).toBe(true);
+    expect(() => applyAction(w, { name: 'set_config', args: { service: 'payments', key: 'psp_retries', value: 'many' } }, { actor: 't' })).toThrow(ActionError);
+    // A text setting stays text.
+    applyAction(w, { name: 'set_flag', args: { flag: 'psp_provider', value: 'backup' } }, { actor: 't' });
+    expect(w.flags.psp_provider).toBe('backup');
+  });
+
+  it('counts "5" and 5 as the same plan in rehearsal', () => {
+    const w = brokenWorld('psp_key_expired');
+    const cfg = (value: unknown) => [{ name: 'set_config', args: { service: 'payments', key: 'psp_retries', value } }];
+    const r = rehearse(w, [cfg('5'), cfg(5)]);
+    expect(r.branches.filter((b) => b.origin === 'proposed')).toHaveLength(1);
+    expect(r.branches[0]!.verdict).not.toBe('invalid');
+  });
+});
+
 describe('what the agents get to see', () => {
+  it('calls a plan that failed in production by that name, without the recovery the copy showed', () => {
+    const w = brokenWorld('psp_key_expired');
+    const plan = [{ name: 'set_flag', args: { flag: 'psp_provider', value: 'backup' } }];
+    const r = rehearse(w, [plan], { exclude: [planKey(plan)] });
+    const d = digestBranch(r.branches.find((b) => b.origin === 'proposed')!);
+    expect(d.verdict).toBe('failed_in_production');
+    expect(d.recovers_after_s).toBeUndefined();
+  });
+
   it('dates the trouble from the first missed second, not from the alert', () => {
     for (const id of ['bad_deploy', 'conn_leak', 'psp_key_expired', 'slow_query']) {
       const w = brokenWorld(id);

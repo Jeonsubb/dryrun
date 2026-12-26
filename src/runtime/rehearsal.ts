@@ -15,7 +15,7 @@
  * differences between branches come from the plans; that noise is not the noise
  * production will see, so the prediction can be off and has to be verified.
  */
-import { ActionError, actionKey, applyAction, describeAction, validateAction, type ActionCall, type Tier } from '../world/actions.js';
+import { ActionError, actionKey, applyAction, describeAction, typedCall, validateAction, type ActionCall, type Tier } from '../world/actions.js';
 import { ALERT_RULES, advance, applySkew, forkForRehearsal, pagingAlerts, skewOf, windowAvg, type Skew, type World } from '../world/world.js';
 
 export type Verdict = 'fixes' | 'relapses' | 'improves' | 'no_effect' | 'worsens' | 'unsafe' | 'invalid';
@@ -351,6 +351,9 @@ const helps = (b: BranchResult) => b.verdict === 'improves' || b.verdict === 're
  *    time (and tries pairs when no single action helps at all);
  *  - when a multi-step plan fixes it, drops the steps that turn out to be unnecessary.
  */
+/** Why a plan that works on every copy is not offered again. */
+export const TRIED = 'already tried in production, where it did not hold';
+
 export function rehearse(world: World, plans: ActionCall[][], options: RehearsalOptions = {}): RehearsalReport {
   const o: Opts = { ...DEFAULTS, ...options };
   const started = performance.now();
@@ -368,7 +371,7 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
     if (prior) return prior;
     if (!budgetLeft()) return null;
     let r = runBranch(world, plan, o, baseline, nextId++, origin);
-    if (excluded.has(key)) r = { ...r, verdict: 'invalid', error: 'already tried in production, where it did not hold' };
+    if (excluded.has(key)) r = { ...r, verdict: 'invalid', error: TRIED };
     done.set(key, r);
     branches.push(r);
     return r;
@@ -380,7 +383,7 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
   const proposed: ActionCall[][] = [];
   const planSeen = new Set<string>();
   for (const raw of plans) {
-    const plan = raw.slice(0, o.maxPlanSize);
+    const plan = raw.slice(0, o.maxPlanSize).map((c) => typedCall(world, c));
     if (plan.length === 0) continue;
     for (const c of plan) {
       const k = actionKey(c);

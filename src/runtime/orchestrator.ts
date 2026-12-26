@@ -251,7 +251,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       report = fastReport;
     } else {
       // --- Triage ------------------------------------------------------------------
-      const { triage, brief } = await timed(() => runTriage(ctx));
+      const { triage, brief } = await timed(() => runTriage(ctx, history));
       phase(`triage:${attempt}`, 'triage', `${triage.severity.toUpperCase()}: ${triage.summary}`, { severity: triage.severity, specialists: triage.specialists, focus: triage.focus });
 
       // --- Specialists, in parallel ------------------------------------------------
@@ -487,7 +487,16 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       }
     }
     const undone = rolledBack.length > 0 && !inEffect.some((c) => approved.plan.includes(c));
-    history.push(`${approved.label}: ${verify.unexpected.length > 0 ? `${alertNames(verify.unexpected)} started firing right after it` : `${alertNames(verify.alerts)} kept firing`}. ${undone ? 'It has been undone.' : 'It is still in effect.'}`);
+    history.push(
+      [
+        `${approved.label}, against this cause: ${rootCause.replace(/[.\s]+$/, '')}.`,
+        verify.unexpected.length > 0
+          ? `${alertNames(verify.unexpected)} started firing right after it, so that comes from this change and not from the cause.`
+          : `${alertNames(verify.alerts)} kept firing.`,
+        undone ? 'It has been undone.' : 'It is still in effect.',
+        firingBefore.length > 0 ? `Firing before it: ${alertNames(firingBefore)}.` : '',
+      ].filter(Boolean).join(' '),
+    );
     picked = null;
   }
 

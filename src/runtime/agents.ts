@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { actionCatalogText, describeAction, type ActionCall } from '../world/actions.js';
 import type { RunContext } from './context.js';
-import type { BranchResult, RehearsalReport } from './rehearsal.js';
+import { TRIED, type BranchResult, type RehearsalReport } from './rehearsal.js';
 import { ROLE_TOOLS, SPECIALISTS, toolHelp, type Specialist, type ToolOutcome } from './tools.js';
 
 // ---------------------------------------------------------------------------
@@ -154,6 +154,8 @@ export interface Brief {
   /** Computed, not written by a model. Models are bad at time arithmetic, and a wrong start rules out the right cause. */
   timing: string;
   alerts: unknown;
+  /** What Dryrun already changed in this incident and how that went. Without it a second look blames Dryrun's own changes. */
+  earlier: string[];
 }
 
 /** What a model call was rendered from. The offline planner reads this instead of the prompt. */
@@ -175,10 +177,10 @@ export interface BranchDigest {
   origin: string;
   verdict: string;
   error?: string;
-  recovers_after_s: number | null;
-  relapses_after_s: number | null;
-  alerts_at_end: string[];
-  orders_lost: number;
+  recovers_after_s?: number | null;
+  relapses_after_s?: number | null;
+  alerts_at_end?: string[];
+  orders_lost?: number;
 }
 
 export interface RehearsalDigest {
@@ -206,6 +208,10 @@ export interface PostmortemFacts {
 }
 
 export function digestBranch(b: BranchResult): BranchDigest {
+  if (b.verdict === 'invalid') {
+    // What the copy did says nothing here, and "recovers after 30 s" next to "invalid" confuses the reader.
+    return { plan: b.label, origin: b.origin, verdict: b.error === TRIED ? 'failed_in_production' : 'invalid', ...(b.error ? { error: b.error } : {}) };
+  }
   return {
     plan: b.label,
     origin: b.origin,
@@ -298,6 +304,7 @@ None of the candidate plans fixed the incident in rehearsal. You get the rehears
 - "improves": part of the problem is gone. Something else is still wrong.
 - "no_effect": the hypothesis behind the plan is probably wrong.
 - "invalid": the action could not be applied as written. Read the error.
+- "failed_in_production": it worked on a copy and not in production. Never propose it again. Another action against the same cause can still work.
 - "unsafe": the plan destroys data. Never propose it again.
 
 Propose up to 4 new plans that have not been rehearsed. Return an empty list when you think nothing in the catalog can fix this and a human is needed.
@@ -329,6 +336,10 @@ function renderBrief(b: Brief): string {
   return [`Incident (${b.severity}): ${b.summary}`, b.focus && `Focus: ${b.focus}`, b.timing, `Firing alerts: ${j(b.alerts)}`].filter(Boolean).join('\n');
 }
 
+function renderEarlier(earlier: string[]): string {
+  return earlier.length === 0 ? '' : `\n\nWhat Dryrun already did in this incident:\n${earlier.map((h) => `- ${h}`).join('\n')}`;
+}
+
 function renderFindings(findings: Finding[]): string {
   if (findings.length === 0) return '(no findings)';
   return SPECIALISTS.map((role) => {
@@ -346,7 +357,7 @@ function renderFindings(findings: Finding[]): string {
 // Agents
 // ---------------------------------------------------------------------------
 
-export async function runTriage(ctx: RunContext): Promise<{ triage: Triage; brief: Brief }> {
+export async function runTriage(ctx: RunContext, earlier: string[] = []): Promise<{ triage: Triage; brief: Brief }> {
   const alerts = await ctx.tool('triage', 'get_alerts', {});
   const overview = await ctx.tool('triage', 'service_overview', {});
   const triage = await ctx.llmJson({
@@ -354,7 +365,7 @@ export async function runTriage(ctx: RunContext): Promise<{ triage: Triage; brie
     task: 'triage',
     tier: 'fast',
     system: TRIAGE_SYSTEM,
-    user: renderObservations([alerts, overview]),
+    user: `${renderObservations([alerts, overview])}${renderEarlier(earlier)}`,
     schema: TriageSchema,
     input: { observations: Object.fromEntries(ctx.observations) } satisfies AgentInput,
     maxTokens: 500,
@@ -365,7 +376,7 @@ export async function runTriage(ctx: RunContext): Promise<{ triage: Triage; brie
     firing.length === 0
       ? ''
       : `Timing: the trouble began about ${oldest('objective_missed_for_s')} s ago. The first alert followed ${oldest('firing_for_s')} s ago, because alerts are delayed.`;
-  return { triage, brief: { severity: triage.severity, summary: triage.summary, focus: triage.focus, timing, alerts: firing } };
+  return { triage, brief: { severity: triage.severity, summary: triage.summary, focus: triage.focus, timing, alerts: firing, earlier: [...earlier] } };
 }
 
 const MAX_ROUNDS = 2;
@@ -383,7 +394,7 @@ export async function runSpecialist(ctx: RunContext, role: Specialist, brief: Br
       task: 'investigate',
       tier: 'fast',
       system: specialistSystem(role),
-      user: `${renderBrief(brief)}\n\nYour data:\n${renderObservations(seen)}${final ? '\n\nThis is your last turn: "need" must be [].' : ''}`,
+      user: `${renderBrief(brief)}${renderEarlier(brief.earlier)}\n\nYour data:\n${renderObservations(seen)}${final ? '\n\nThis is your last turn: "need" must be [].' : ''}`,
       schema: InvestigateSchema,
       input: { role, brief, final, observations: Object.fromEntries(seen.map((o) => [o.tool, o.data])) } satisfies AgentInput,
       maxTokens: 900,
@@ -413,7 +424,7 @@ async function stateFacts(ctx: RunContext): Promise<string> {
 }
 
 function renderHistory(history: string[]): string {
-  return history.length === 0 ? '' : `\n\nAlready tried in production during this incident. It did not hold, so do not propose the same plan again:\n${history.map((h) => `- ${h}`).join('\n')}`;
+  return history.length === 0 ? '' : `\n\nAlready tried in production during this incident. It did not hold, so do not propose the same plan again. The cause may still be right and only this way of fixing it wrong: then propose another action against the same cause.\n${history.map((h) => `- ${h}`).join('\n')}`;
 }
 
 export async function runDiagnosis(ctx: RunContext, brief: Brief, findings: Finding[], ruledOut: string[], history: string[]): Promise<Diagnosis> {
