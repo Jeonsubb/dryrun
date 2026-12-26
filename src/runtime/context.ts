@@ -99,14 +99,17 @@ interface StepDone {
 const PROMPT_PREVIEW = 6000;
 
 /**
- * The id a model meant. Small models write "changes:1" for "change:1" and "flags:psp_provider"
- * for "flags". Both point at one thing a tool returned. Anything else counts as invented.
+ * The id a model meant. Small models write "changes:1" for "change:1", "flags:psp_provider" for
+ * "flags" and "dependency_status:psp:primary" for "psp:primary". Each points at one thing a tool
+ * returned. Anything else counts as invented.
  */
 export function matchEvidence(id: string, known: ReadonlySet<string>): string | null {
   const text = id.trim();
   if (known.has(text)) return text;
   const singular = text.replace(/^([a-z]+)s:/, '$1:');
   if (known.has(singular)) return singular;
+  const rest = text.slice(text.indexOf(':') + 1);
+  if (rest !== text && known.has(rest)) return rest;
   const whole = text.split(':')[0]!;
   return whole !== text && known.has(whole) ? whole : null;
 }

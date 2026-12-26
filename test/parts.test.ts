@@ -58,6 +58,7 @@ describe('evidence ids', () => {
     expect(matchEvidence('changes:1', known)).toBe('change:1');
     expect(matchEvidence('flags:psp_provider', known)).toBe('flags');
     expect(matchEvidence(' log:264 ', known)).toBe('log:264');
+    expect(matchEvidence('db_stats:db:pool', known)).toBe('db:pool');
   });
   it('does not guess', () => {
     for (const id of ['change:7', 'topology', 'metric:db.cpu', 'db', 'log:26']) expect(matchEvidence(id, known)).toBeNull();
