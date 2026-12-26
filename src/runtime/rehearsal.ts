@@ -159,8 +159,10 @@ export function isContainment(c: ActionCall): boolean {
   return c.name === 'set_flag' && c.args?.flag === 'checkout_degraded_mode' && c.args?.value === true;
 }
 
+const PLAN_SEP = ' | ';
+
 export function planKey(plan: ActionCall[]): string {
-  return plan.map(actionKey).sort().join(' | ');
+  return plan.map(actionKey).sort().join(PLAN_SEP);
 }
 
 /** A healthy stretch at least this long that ends again counts as a relapse, not as noise. */
@@ -353,6 +355,8 @@ const helps = (b: BranchResult) => b.verdict === 'improves' || b.verdict === 're
  */
 /** Why a plan that works on every copy is not offered again. */
 export const TRIED = 'already tried in production, where it did not hold';
+/** The copy never showed what went wrong in production, so it cannot vouch for steps added to the same plan either. */
+export const TRIED_PART = 'contains a plan that did not hold in production, and on the copy the added steps make no difference';
 
 export function rehearse(world: World, plans: ActionCall[][], options: RehearsalOptions = {}): RehearsalReport {
   const o: Opts = { ...DEFAULTS, ...options };
@@ -365,6 +369,13 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
   const excluded = new Set(o.exclude);
   const budgetLeft = () => branches.length + 1 < o.maxRehearsals;
 
+  /** The parts of a plan that were applied to production before, as a whole plan of their own, and did not hold. */
+  const failedParts = (plan: ActionCall[]): ActionCall[][] =>
+    o.exclude
+      .map((key) => plan.filter((c) => key.split(PLAN_SEP).includes(actionKey(c))))
+      .filter((part, i) => part.length > 0 && part.length < plan.length && planKey(part) === o.exclude[i]);
+  const fixesAlone = (plan: ActionCall[]): boolean => runBranch(world, plan, o, baseline, -1, 'single').verdict === 'fixes';
+
   const run = (plan: ActionCall[], origin: BranchResult['origin']): BranchResult | null => {
     const key = planKey(plan);
     const prior = done.get(key);
@@ -372,6 +383,7 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
     if (!budgetLeft()) return null;
     let r = runBranch(world, plan, o, baseline, nextId++, origin);
     if (excluded.has(key)) r = { ...r, verdict: 'invalid', error: TRIED };
+    else if (r.verdict === 'fixes' && failedParts(plan).some(fixesAlone)) r = { ...r, verdict: 'invalid', error: TRIED_PART };
     done.set(key, r);
     branches.push(r);
     return r;

@@ -376,6 +376,7 @@ export function dependencyStatus(w: World): Observation {
     const calls = windowAvg(w, `psp.${id}.call_rps`, 30) ?? 0;
     // The average still covers calls made just before a switch to the other provider.
     const used = id === selected || calls > 0;
+    const refused = windowAvg(w, `psp.${id}.http_429_rate`, 30) ?? 0;
     return {
       evidence: `psp:${id}`,
       provider: id,
@@ -383,9 +384,10 @@ export function dependencyStatus(w: World): Observation {
       provider_status_page: statusPage[p.status],
       our_call_rps_30s: round(calls, 1),
       our_success_rate_30s: used ? round(windowAvg(w, `psp.${id}.success_rate`, 30) ?? 1) : null,
-      our_http_429_rate_30s: used ? round(windowAvg(w, `psp.${id}.http_429_rate`, 30) ?? 0) : null,
+      our_http_429_rate_30s: used ? round(refused) : null,
       typical_latency_ms: p.latencyMs,
       published_rate_limit_rps: p.rateLimitRps,
+      we_hit_the_rate_limit: used ? refused > 0.01 : null,
     };
   });
   const secret = w.secrets.psp_api_key!;

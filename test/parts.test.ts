@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { openAiCompatible, pickModel } from '../src/runtime/llm/providers.js';
 import { applyAction, ActionError } from '../src/world/actions.js';
 import { forkForRehearsal, forkWorld, advance, health } from '../src/world/world.js';
-import { planKey, rehearse } from '../src/runtime/rehearsal.js';
+import { planKey, rehearse, TRIED_PART } from '../src/runtime/rehearsal.js';
 import { decide } from '../src/runtime/policy.js';
 import { redactInjection, sanitize, ToolRunner } from '../src/runtime/tools.js';
 import { matchEvidence, newChaos } from '../src/runtime/context.js';
@@ -192,6 +192,39 @@ describe('rehearsal', () => {
     const w = brokenWorld('bad_deploy');
     const plan = [{ name: 'rollback_deploy', args: { service: 'checkout' } }];
     expect(rehearse(w, [plan], { exclude: ['rollback_deploy:service=checkout'] }).chosen).toBeNull();
+  });
+});
+
+describe('a plan that already failed in production', () => {
+  const backup = { name: 'set_flag', args: { flag: 'psp_provider', value: 'backup' } };
+  const breaker = { name: 'set_config', args: { service: 'payments', key: 'circuit_breaker', value: true } };
+  const rotate = { name: 'rotate_secret', args: { name: 'psp_api_key' } };
+
+  it('does not come back with an unrelated step added to it', () => {
+    const r = rehearse(brokenWorld('psp_key_expired'), [[backup], [breaker]], { exclude: [planKey([backup])] });
+    expect(r.chosen).toBeNull();
+    const both = r.branches.find((b) => b.plan.length === 2);
+    expect(both?.error ?? TRIED_PART).toBe(TRIED_PART);
+  });
+
+  it('is not offered as part of a proposed plan either, while another fix still is', () => {
+    const r = rehearse(brokenWorld('psp_key_expired'), [[backup, breaker], [rotate, backup]], { exclude: [planKey([backup])] });
+    expect(r.branches[0]!.error).toBe(TRIED_PART);
+    expect(r.chosen?.plan).toEqual([rotate]);
+  });
+
+  it('may still be part of a plan when the copy shows that it is not enough alone', () => {
+    // Two faults: undoing one of them was tried and did not hold, because the other one was still there.
+    const w = brokenWorld('bad_deploy');
+    const other = brokenWorld('bad_deploy');
+    expect(w.t).toBe(other.t);
+    const rollback = { name: 'rollback_deploy', args: { service: 'checkout' } };
+    w.flags.psp_provider = 'backup';
+    w.psp.backup.status = 'down';
+    advance(w, 60);
+    const primary = { name: 'set_flag', args: { flag: 'psp_provider', value: 'primary' } };
+    const r = rehearse(w, [[rollback], [primary]], { exclude: [planKey([rollback])] });
+    expect(r.chosen?.plan).toHaveLength(2);
   });
 });
 
