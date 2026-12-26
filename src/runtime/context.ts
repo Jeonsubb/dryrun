@@ -114,11 +114,32 @@ export function matchEvidence(id: string, known: ReadonlySet<string>): string | 
   return whole !== text && known.has(whole) ? whole : null;
 }
 
+/** A tool result as far as citations need it: its evidence ids, and its text to look names up in. */
+export interface Citable {
+  tool: string;
+  evidence: string[];
+  text: string;
+}
+
+/**
+ * What a citation points at when it is not an id. Models also cite names they read in a result: a
+ * message, a field, the tool itself. One id when only one thing can be meant, none when it is
+ * several, and null when no result contains the name.
+ */
+export function citedByName(name: string, results: readonly Citable[]): string[] | null {
+  const text = name.trim();
+  const hits = results.filter((r) => r.tool === text || r.text.includes(JSON.stringify(text)));
+  if (text === '' || hits.length === 0) return null;
+  const ids = new Set(hits.flatMap((r) => r.evidence));
+  return ids.size === 1 ? [...ids] : [];
+}
+
 export class RunContext {
   readonly tools: ToolRunner;
   readonly budget: RunBudget;
   /** Evidence ids that some tool actually returned during this run. */
   readonly evidence = new Set<string>();
+  private readonly results: Citable[] = [];
   /** Evidence ids whose text had instruction-like content removed. */
   readonly tainted = new Set<string>();
   /** Latest result per tool, kept for the key-facts block and the offline planner. */
@@ -245,7 +266,10 @@ export class RunContext {
     });
     for (const id of outcome.evidence) this.evidence.add(id);
     for (const id of outcome.tainted) this.tainted.add(id);
-    if (outcome.ok) this.observations.set(name, outcome.data);
+    if (outcome.ok) {
+      this.observations.set(name, outcome.data);
+      this.results.push({ tool: name, evidence: outcome.evidence, text: JSON.stringify(outcome.data) });
+    }
     return outcome;
   }
 
@@ -321,18 +345,19 @@ export class RunContext {
     });
   }
 
-  /** Drops evidence ids that no tool returned in this run. */
+  /** Drops citations that do not lead to something a tool returned in this run. */
   checkEvidence(ids: string[], who: string): string[] {
-    const found = ids.map((id) => matchEvidence(id, this.evidence));
-    const valid = [...new Set(found.filter((id): id is string => id !== null))];
-    const invalid = ids.filter((_, i) => found[i] === null);
-    if (invalid.length > 0) {
-      // Once per agent and id: several findings often lean on the same invention.
-      this.note(`evidence:${who}:${invalid.join()}`, 'guardrail', {
-        kind: 'evidence_rejected',
-        detail: `${who} cited ${invalid.slice(0, 5).join(', ')}, which no tool returned`,
-      });
-    }
-    return valid;
+    const found = ids.map((id) => {
+      const exact = matchEvidence(id, this.evidence);
+      return exact === null ? citedByName(id, this.results) : [exact];
+    });
+    const invented = ids.filter((_, i) => found[i] === null);
+    const vague = ids.filter((_, i) => found[i]?.length === 0);
+    // Once per agent and id: several findings often lean on the same citation.
+    if (invented.length > 0)
+      this.note(`evidence:${who}:${invented.join()}`, 'guardrail', { kind: 'evidence_rejected', detail: `${who} cited ${invented.slice(0, 5).join(', ')}, which no tool returned` });
+    if (vague.length > 0)
+      this.note(`vague:${who}:${vague.join()}`, 'guardrail', { kind: 'evidence_vague', detail: `${who} cited ${vague.slice(0, 5).join(', ')}, which can mean several things. The claim counts for less.` });
+    return [...new Set(found.flatMap((f) => f ?? []))];
   }
 }

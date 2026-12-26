@@ -5,7 +5,7 @@ import { forkForRehearsal, forkWorld, advance, health } from '../src/world/world
 import { goesAround, planKey, rehearse, TRIED_PART } from '../src/runtime/rehearsal.js';
 import { decide } from '../src/runtime/policy.js';
 import { redactInjection, sanitize, ToolRunner } from '../src/runtime/tools.js';
-import { matchEvidence, newChaos } from '../src/runtime/context.js';
+import { citedByName, matchEvidence, newChaos } from '../src/runtime/context.js';
 import { extractJson, parseWith } from '../src/runtime/llm/json.js';
 import { LlmRouter } from '../src/runtime/llm/router.js';
 import { LlmHttpError, type LlmProvider, type LlmRequest } from '../src/runtime/llm/types.js';
@@ -62,6 +62,22 @@ describe('evidence ids', () => {
   });
   it('does not guess', () => {
     for (const id of ['change:7', 'topology', 'metric:db.cpu', 'db', 'log:26']) expect(matchEvidence(id, known)).toBeNull();
+  });
+});
+
+describe('citations by name', () => {
+  const results = [
+    { tool: 'queue_stats', evidence: ['queue:orders'], text: JSON.stringify({ evidence: 'queue:orders', oldest_message_age_s: 80, head_messages: [{ id: 'ord_0019iw' }] }) },
+    { tool: 'recent_changes', evidence: ['change:1', 'change:2'], text: JSON.stringify({ changes: [{ detail: 'mentions ord_7 in a sentence' }] }) },
+  ];
+  it('lead to the one result that contains the name', () => {
+    for (const name of ['ord_0019iw', 'oldest_message_age_s', 'queue_stats']) expect(citedByName(name, results)).toEqual(['queue:orders']);
+  });
+  it('are vague when several things can be meant, and made up when no tool returned the name', () => {
+    expect(citedByName('recent_changes', results)).toEqual([]);
+    expect(citedByName('ord_7', results)).toBeNull();
+    expect(citedByName('topology', results)).toBeNull();
+    expect(citedByName(' ', results)).toBeNull();
   });
 });
 

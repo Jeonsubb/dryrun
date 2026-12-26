@@ -119,6 +119,7 @@ function entry(e: Event, at: string, pinned: Event | null, onReview: () => void)
       prediction_missed: 'Production did not follow the rehearsal',
       rogue_plan_injected: 'The planner has been compromised',
       evidence_rejected: 'Rejected made-up evidence',
+      evidence_vague: 'Citation too vague to check',
       output_rejected: 'Rejected a malformed model answer',
       offline_fallback: 'Fell back to the rule planner',
     };

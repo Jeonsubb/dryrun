@@ -40,7 +40,7 @@ Every arrow is a journaled step. The code is one straight function, `runIncident
 Eight roles, two model tiers. Triage, the five specialists and the scribe use the fast model. The commander uses the smart one.
 
 - **Specialists run in parallel** and each sees only its own tools. Before their first turn the obvious data is already fetched, so most of them need one model call. They get at most one more round for extra tool calls.
-- **Claims need evidence.** Every tool result carries ids (`log:287`, `change:4`, `db:pool`). An agent has to cite them. Ids that no tool returned in this run are dropped, and a claim without valid evidence is capped at 25% confidence.
+- **Claims need evidence.** Every tool result carries ids (`log:287`, `change:4`, `db:pool`). An agent has to cite them. A name read in a result (a message, a field) counts too when it can only mean one thing. What no tool returned in this run is dropped, and a claim without valid evidence is capped at 25% confidence.
 - **Arithmetic is done by code.** Whether a deploy came before or after the first failure decides a diagnosis, and small models get that subtraction wrong. So the tools say it in words: `40 s before the trouble began`. The start of the trouble is the first second an objective was missed, not the moment the alert fired.
 - **Answers are typed.** Each role has a zod schema. An answer that does not parse is sent back once with the reason. If it fails again, that step falls back to the rule planner.
 - **When nothing fixes the incident**, the commander gets the rehearsal results as evidence ("restart: healthy for 45s, then broken again") and proposes again, at most twice.
