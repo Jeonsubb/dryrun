@@ -53,7 +53,7 @@ const TOOL_LIST: ToolSpec[] = [
   },
   {
     name: 'query_metric',
-    description: 'One metric series over a window: recent average, min, max, the usual value (before the first alert) and 12 points.',
+    description: 'One metric series over a window: recent average, min, max, the usual value (before the first alert) and 12 points. The window always reaches back to before the trouble began, and the points are timed from there: a negative number is before it.',
     args: '{"series": string, "window_s"?: number (30-1800, default 300)}',
     schema: z.object({ series: z.string().min(1).max(80), window_s: z.coerce.number().min(1).max(86400).optional() }),
     expect: ['series'],

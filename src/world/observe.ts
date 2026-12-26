@@ -53,15 +53,21 @@ function missedForS(w: World, a: Alert): number {
   return s.length;
 }
 
+/** When the trouble began, or null while nothing is firing: then there is none. */
+function troubleBegan(w: World): number | null {
+  return w.alerts.length === 0 ? null : w.t - Math.max(...w.alerts.map((a) => missedForS(w, a)));
+}
+
 /**
  * Where a moment lies relative to the start of the trouble, in words. Whether a
  * deploy came before or after the first failure decides a diagnosis, and models get
- * the subtraction wrong. Undefined while nothing is firing: then there is no trouble
- * to compare with.
+ * the subtraction wrong. "36 s ago" also means something else in every result: a
+ * slow model reads two that were taken minutes apart.
  */
 function fromTrouble(w: World, t: number): string | undefined {
-  if (w.alerts.length === 0) return undefined;
-  const s = w.t - Math.max(...w.alerts.map((a) => missedForS(w, a))) - t;
+  const began = troubleBegan(w);
+  if (began === null) return undefined;
+  const s = began - t;
   if (s > 3600) return 'long before the trouble began';
   return s === 0 ? 'when the trouble began' : s > 0 ? `${s} s before the trouble began` : `${-s} s after the trouble began`;
 }
@@ -150,7 +156,10 @@ export function listMetrics(w: World): Observation {
 }
 
 export function queryMetric(w: World, args: { series: string; window_s?: number }): Observation {
-  const windowS = Math.min(1800, Math.max(30, Math.round(args.window_s ?? 300)));
+  // Always back to a minute before the trouble. Whoever asks for the last five minutes
+  // when the outage is six minutes old sees nothing else, and takes it for normal.
+  const began = troubleBegan(w);
+  const windowS = Math.min(1800, Math.max(30, Math.round(args.window_s ?? 300), began === null ? 0 : w.t - began + 60));
   const s = w.metrics[args.series];
   if (!s) {
     return { data: { error: `unknown series ${args.series}`, hint: 'call list_metrics to see valid names' }, evidence: [] };
@@ -158,10 +167,12 @@ export function queryMetric(w: World, args: { series: string; window_s?: number 
   const slice = seriesSlice(w, args.series, windowS);
   const buckets = 12;
   const size = Math.max(1, Math.floor(slice.length / buckets));
-  const points: { t_ago_s: number; avg: number }[] = [];
+  const points: ({ avg: number } & ({ t_ago_s: number } | { s_after_trouble_began: number }))[] = [];
   for (let i = 0; i < slice.length; i += size) {
     const part = slice.slice(i, i + size);
-    points.push({ t_ago_s: slice.length - i - part.length, avg: round(part.reduce((a, b) => a + b, 0) / part.length) });
+    const ago = slice.length - i - part.length;
+    const avg = round(part.reduce((a, b) => a + b, 0) / part.length);
+    points.push(began === null ? { t_ago_s: ago, avg } : { s_after_trouble_began: w.t - ago - began, avg });
   }
   const min = Math.min(...slice);
   const max = Math.max(...slice);
@@ -203,7 +214,7 @@ export function searchLogs(
   const limit = Math.min(40, Math.max(1, Math.round(args.limit ?? 15)));
   const lines = all.slice(-limit).reverse().map((l) => ({
     evidence: `log:${l.id}`,
-    t_ago_s: w.t - l.t,
+    ...(w.alerts.length > 0 ? { happened: fromTrouble(w, l.t) } : { t_ago_s: w.t - l.t }),
     service: l.svc,
     level: l.level,
     message: l.msg,
@@ -278,6 +289,7 @@ export function releaseNotes(w: World, args: { service: ServiceId }): Observatio
   const hist = s.history.slice(-3).reverse().map((h) => ({
     version: h.version,
     deployed_s_ago: w.t - h.deployedAt,
+    deployed: fromTrouble(w, h.deployedAt),
     author: h.author,
     notes: h.notes,
     current: h.version === s.version && h === s.history[s.history.length - 1],

@@ -12,7 +12,7 @@ import { LlmHttpError, type LlmProvider, type LlmRequest } from '../src/runtime/
 import { MemoryJournal, SqliteJournal } from '../src/runtime/journal.js';
 import { DiagnoseSchema, digestBranch } from '../src/runtime/agents.js';
 import { INJECTION_TEXT } from '../src/world/faults.js';
-import { getAlerts, logPatterns, recentChanges } from '../src/world/observe.js';
+import { getAlerts, logPatterns, queryMetric, recentChanges, searchLogs } from '../src/world/observe.js';
 import { brokenWorld, healthyWorld } from './helpers.js';
 
 describe('simulator', () => {
@@ -132,6 +132,29 @@ describe('what the agents get to see', () => {
     expect(changes.find((c) => c.target === 'catalog')!.happened).toMatch(/^\d+ s before the trouble began$/);
     const { patterns_by_requests: patterns } = logPatterns(w, {}).data as { patterns_by_requests: { also_seen_before_window: boolean; first_seen: string }[] };
     for (const p of patterns.filter((x) => x.also_seen_before_window)) expect(p.first_seen).toBe('long before the trouble began');
+  });
+
+  // A small model on a laptop needed eight minutes to ask for "the last 300 seconds". All of
+  // them were trouble by then, and it reported that checkout had always been this bad.
+  it('shows a metric from before the trouble, however late somebody asks for it', () => {
+    const w = brokenWorld('bad_deploy');
+    advance(w, 600);
+    const ask = (over: typeof w) => queryMetric(over, { series: 'http.checkout.success_rate', window_s: 300 }).data as { max: number; points_oldest_first: { s_after_trouble_began?: number; t_ago_s?: number; avg: number }[] };
+    const { max, points_oldest_first: points } = ask(w);
+    expect(max).toBeGreaterThan(0.99);
+    expect(points[0]!.s_after_trouble_began).toBeLessThan(0);
+    expect(points[0]!.avg).toBeGreaterThan(0.99);
+    for (const p of points.filter((x) => x.s_after_trouble_began! > 100)) expect(p.avg).toBeLessThan(0.8);
+    expect(ask(healthyWorld()).points_oldest_first.at(-1)!.t_ago_s).toBe(0);
+  });
+
+  it('dates log lines from the start of the trouble, so that late and early reads agree', () => {
+    const w = brokenWorld('bad_deploy');
+    const read = () => (searchLogs(w, { service: 'checkout', level: 'ERROR', since_s: 900, limit: 40 }).data as { lines_newest_first: { evidence: string; happened: string }[] }).lines_newest_first;
+    const early = read()[0]!;
+    advance(w, 10);
+    expect(read().find((l) => l.evidence === early.evidence)?.happened).toBe(early.happened);
+    expect(early.happened).toMatch(/the trouble began$/);
   });
 });
 
