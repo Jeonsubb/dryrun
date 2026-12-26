@@ -94,7 +94,7 @@ export interface Branch {
   id: number;
   plan: Action[];
   label: string;
-  origin: 'proposed' | 'single' | 'composed' | 'minimized' | 'baseline';
+  origin: 'proposed' | 'single' | 'composed' | 'minimized' | 'baseline' | 'comparison';
   verdict: 'fixes' | 'relapses' | 'improves' | 'no_effect' | 'worsens' | 'unsafe' | 'invalid';
   error: string | null;
   maxTier: number;

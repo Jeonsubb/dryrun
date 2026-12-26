@@ -56,6 +56,8 @@ Input: a snapshot of production and a list of plans. Output: a measured verdict 
 5. **Fewer steps.** When a plan with several steps works, steps are left out one at a time. What remains is needed.
 6. **Copies that are wrong on purpose.** A plan that works runs again with 15% more traffic, 15% less, slower services, and a slower database and payment provider. A plan that holds on all of them beats one that needs the estimate to be right.
 
+When nobody proposed a plain restart of the service in question, one runs as well and is shown for comparison. It is never picked: a slow leak can look fixed for as long as the eight minutes last.
+
 Verdicts: `fixes`, `relapses`, `improves`, `no_effect`, `worsens`, `unsafe` (accepted orders were deleted), `invalid`.
 
 Among the plans that fix it, the order is: how many copies it held on, no stopgap, lowest risk tier, reversible, fewest steps, fewest added servers, fastest.

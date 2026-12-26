@@ -219,7 +219,7 @@ export function digestBranch(b: BranchResult): BranchDigest {
 }
 
 export function digestRehearsal(r: RehearsalReport): RehearsalDigest {
-  return { horizon_s: r.horizonS, do_nothing: digestBranch(r.baseline), branches: r.branches.map(digestBranch) };
+  return { horizon_s: r.horizonS, do_nothing: digestBranch(r.baseline), branches: [...r.branches, ...(r.comparison ? [r.comparison] : [])].map(digestBranch) };
 }
 
 // ---------------------------------------------------------------------------

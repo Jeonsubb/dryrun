@@ -85,6 +85,17 @@ describe('rehearsal', () => {
     expect(r.chosen!.plan[0]!.name).toBe('rollback_deploy');
   });
 
+  it('shows what a plain restart would have done and never picks it', () => {
+    const w = brokenWorld('conn_leak');
+    const plans = [[{ name: 'rollback_deploy', args: { service: 'catalog' } }]];
+    const r = rehearse(w, plans, { compare: true });
+    expect(r.comparison!.verdict).toBe('relapses');
+    expect(r.branches.map((b) => b.label)).not.toContain(r.comparison!.label);
+    expect(r.chosen!.plan[0]!.name).toBe('rollback_deploy');
+    expect(rehearse(w, plans).comparison).toBeNull();
+    expect(rehearse(w, [...plans, [{ name: 'restart_service', args: { service: 'catalog' } }]], { compare: true }).comparison).toBeNull();
+  });
+
   it('builds a plan nobody proposed when single steps are not enough', () => {
     const w = brokenWorld('traffic_surge', (x) => advance(x, 30));
     const single = (service: string, replicas: number) => [{ name: 'scale_service', args: { service, replicas } }];

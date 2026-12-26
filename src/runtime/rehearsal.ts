@@ -25,7 +25,7 @@ export interface BranchResult {
   plan: ActionCall[];
   label: string;
   /** Where the plan came from: proposed by an agent, or built by the rehearsal engine itself. */
-  origin: 'proposed' | 'single' | 'composed' | 'minimized' | 'baseline';
+  origin: 'proposed' | 'single' | 'composed' | 'minimized' | 'baseline' | 'comparison';
   verdict: Verdict;
   /** Why the plan could not be rehearsed (invalid arguments, failed precondition). */
   error: string | null;
@@ -71,6 +71,11 @@ export interface RehearsalReport {
   branches: BranchResult[];
   /** The plan picked for production, or null when nothing rehearsed well enough. */
   chosen: BranchResult | null;
+  /**
+   * What a plain restart would have done, when nobody proposed one. It is shown next to the
+   * plans and never picked: a slow leak can look fixed for as long as the horizon lasts.
+   */
+  comparison: BranchResult | null;
   rehearsals: number;
   wallMs: number;
 }
@@ -87,6 +92,8 @@ export interface RehearsalOptions {
   stress?: number;
   /** Error shared by every copy. Only the fidelity experiment sets it. */
   skew?: Skew | null;
+  /** Also run a plain restart of the service the plan touches, for comparison. */
+  compare?: boolean;
 }
 
 const DEFAULTS = {
@@ -98,6 +105,7 @@ const DEFAULTS = {
   exclude: [] as string[],
   stress: 0.15,
   skew: null as Skew | null,
+  compare: false,
 };
 
 /** The deliberately wrong copies. */
@@ -483,6 +491,16 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
     chosen = tested.sort((a, b) => b.held - a.held || saferFirst(a, b))[0]!;
   }
 
+  let comparison: BranchResult | null = null;
+  const service = (chosen ?? branches[0])?.plan.map((c) => c.args?.service).find((s) => typeof s === 'string');
+  if (o.compare && service) {
+    const restart: ActionCall = { name: 'restart_service', args: { service } };
+    if (!done.has(planKey([restart]))) {
+      comparison = runBranch(world, [restart], o, baseline, nextId++, 'comparison');
+      extra += 1;
+    }
+  }
+
   return {
     forkedAtT: world.t,
     horizonS: o.horizonS,
@@ -490,6 +508,7 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
     baseline,
     branches,
     chosen,
+    comparison,
     rehearsals: branches.length + 1 + extra,
     wallMs: Math.round((performance.now() - started) * 10) / 10,
   };

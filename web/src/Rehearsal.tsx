@@ -24,7 +24,7 @@ function verdict(b: Branch, isBaseline: boolean): string {
   }
 }
 
-const ORIGIN: Partial<Record<Branch['origin'], string>> = { composed: 'built by rehearsal', minimized: 'trimmed by rehearsal' };
+const ORIGIN: Partial<Record<Branch['origin'], string>> = { composed: 'built by rehearsal', minimized: 'trimmed by rehearsal', comparison: 'nobody proposed this, for comparison' };
 
 function Row({ b, chosen, baseline }: { b: Branch; chosen: boolean; baseline: boolean }) {
   const cells = b.strip ? [...b.strip] : [];
@@ -64,6 +64,8 @@ export interface RehearsalData {
   baseline: Branch;
   branches: Branch[];
   chosen: number | null;
+  /** What a plain restart would have done. Never picked. */
+  comparison?: Branch | null;
   rehearsals: number;
   wallMs: number;
 }
@@ -97,6 +99,7 @@ export function Rehearsal({ data }: { data: RehearsalData }) {
           {shown.map((b) => (
             <Row key={b.id} b={b} chosen={b.id === data.chosen} baseline={false} />
           ))}
+          {data.comparison && <Row b={data.comparison} chosen={false} baseline={false} />}
         </tbody>
       </table>
       <p className="key">

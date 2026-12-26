@@ -116,8 +116,8 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
   const history: string[] = [];
   let attempts = 0;
 
-  const doRehearse = async (key: string, plans: ActionCall[][]): Promise<RehearsalReport> => {
-    const report = await ctx.step(`rehearse:${key}`, () => rehearse(ctx.world, plans, { ...REHEARSAL, exclude: failedInProduction }));
+  const doRehearse = async (key: string, plans: ActionCall[][], compare = false): Promise<RehearsalReport> => {
+    const report = await ctx.step(`rehearse:${key}`, () => rehearse(ctx.world, plans, { ...REHEARSAL, exclude: failedInProduction, compare }));
     ctx.note(`rehearsal:${key}`, 'rehearsal', { key, ...report, chosen: report.chosen?.id ?? null });
     for (const b of report.branches) {
       if (b.verdict === 'unsafe') {
@@ -130,6 +130,8 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
         rejected.push(`${b.label}: ${b.verdict.replace('_', ' ')}`);
       }
     }
+    const reflex = report.comparison && `${report.comparison.label}, run for comparison: ${report.comparison.verdict.replace('_', ' ')}`;
+    if (reflex && !rejected.includes(reflex)) rejected.push(reflex);
     return report;
   };
 
@@ -226,7 +228,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       cause: match.cause,
       plan: planLabel(bound),
     });
-    const report = await doRehearse('memory', [bound]);
+    const report = await doRehearse('memory', [bound], true);
     if (report.chosen) {
       fastReport = report;
       rootCause = match.cause;
@@ -281,9 +283,9 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       });
 
       // --- Rehearsal, and refinement when nothing fixes it --------------------------
-      report = await doRehearse(`${attempt}:1`, plans.map((p) => p.actions));
+      report = await doRehearse(`${attempt}:1`, plans.map((p) => p.actions), true);
       for (let round = 1; !report.chosen && round <= MAX_REFINE_ROUNDS; round++) {
-        const tried = report.branches.map((b) => b.label);
+        const tried = [...report.branches, ...(report.comparison ? [report.comparison] : [])].map((b) => b.label);
         const failed = report;
         const refined = await timed(() => runRefine(ctx, brief, findings, rootCause, failed, tried, history));
         if (refined.root_cause) rootCause = refined.root_cause;
@@ -291,7 +293,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
         if (refined.plans.length === 0) break;
         plans.push(...refined.plans);
         source = 'refinement';
-        report = await doRehearse(`${attempt}:${round + 1}`, plans.map((p) => p.actions));
+        report = await doRehearse(`${attempt}:${round + 1}`, plans.map((p) => p.actions), true);
       }
       if (report.chosen && report.chosen.origin !== 'proposed') source = 'rehearsal';
     }
