@@ -20,7 +20,7 @@ Output of the command above on a laptop that was busy with other work. `run.txt`
 | A cleanup script dropped the index that search needs | Build the index | Restart, double the pool: still broken | 4 s | 5 s |
 | An order the worker cannot read blocks the queue | Move that order aside | Restart, double the pool: still broken | 2 s | 4 s |
 
-The first row is the reason this project exists. Restarting the leaking release looks like a fix for a few seconds, on a real process just as in the simulator.
+The first row is the reason this project exists. Restarting the leaking release looks like a fix for a few seconds (7 to 9 in our runs), on a real process just as in the simulator.
 
 ## What happens in a run
 

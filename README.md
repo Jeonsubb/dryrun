@@ -8,7 +8,7 @@ An AI agent can read logs and suggest a fix. What it cannot do is know whether t
 
 Dryrun does not ask the model to be sure. The agents investigate and propose several plans. Then plain code runs every plan on its own copy of production, eight minutes ahead, next to a copy where nothing is done. The plan that held gets applied. The rest is measured, not argued about.
 
-- A restart that only hides a leak shows up as "recovers, then breaks again after 47 seconds".
+- A restart that only hides a leak shows up as "recovers, then breaks again after 45 seconds".
 - A plan that would delete orders shows up as deleted orders, and is refused no matter who proposed it.
 - After the change, production is compared with the prediction. When it does something else, the change is taken back.
 
