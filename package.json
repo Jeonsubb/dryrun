@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "test": "vitest run",
     "eval": "tsx src/eval/run.ts",
-    "eval:fidelity": "tsx src/eval/fidelity.ts"
+    "eval:fidelity": "tsx src/eval/fidelity.ts",
+    "live": "tsc -p tsconfig.json && node dist/live/run.js"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",
