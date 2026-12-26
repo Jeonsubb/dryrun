@@ -158,6 +158,94 @@ export function planKey(plan: ActionCall[]): string {
 /** A healthy stretch at least this long that ends again counts as a relapse, not as noise. */
 const RELAPSE_AFTER_S = 15;
 
+/** What was measured on one copy after the plan was applied, one entry per second. */
+export interface Measured {
+  /** Ids of the paging alerts that were firing. */
+  paging: string[][];
+  /** Whether every objective was met at that moment, without the delay alerts have. */
+  healthy: boolean[];
+  /** How far the objectives were missed at the end. 0 when all of them were met. */
+  finalDeficit: number;
+  ordersLost: number;
+}
+
+export interface JudgeOptions {
+  /** How long the end of the run has to be free of alerts to count as recovered. */
+  stableS: number;
+  relapseAfterS: number;
+  /** An unhealthy stretch shorter than this is noise, not a relapse. */
+  blipS: number;
+  /** Seconds per character of the strip. */
+  bucketS: number;
+}
+
+type Judged = Pick<
+  BranchResult,
+  'verdict' | 'badSeconds' | 'timeToRecoverS' | 'relapseAtS' | 'healthySeconds' | 'finalAlerts' | 'alertsSeen' | 'finalDeficit' | 'ordersLost' | 'loss' | 'strip'
+>;
+
+/**
+ * Turns measurements into a verdict. It does not know where they come from: the
+ * simulator and copies of a real service (src/live) are judged by the same rules.
+ */
+export function judge(m: Measured, baseline: Judged | null, o: JudgeOptions): Judged {
+  const horizonS = m.paging.length;
+  const alertsSeen: string[] = [];
+  const buckets = new Array<number>(Math.ceil(horizonS / o.bucketS)).fill(0);
+  let bad = 0;
+  let lastBad = 0;
+  let healthySeconds = 0;
+  let relapseAt: number | null = null;
+  let streak = 0;
+  let down = 0;
+  for (let i = 1; i <= horizonS; i++) {
+    const paging = m.paging[i - 1]!;
+    if (paging.length > 0) {
+      for (const id of paging) if (!alertsSeen.includes(id)) alertsSeen.push(id);
+      buckets[Math.floor((i - 1) / o.bucketS)] = 1;
+      bad += 1;
+      lastBad = i;
+    }
+    // Alerts are slow and hide a fix that only holds briefly, so look at the service itself.
+    if (m.healthy[i - 1]) {
+      if (down >= o.blipS) streak = 0;
+      down = 0;
+      streak += 1;
+      healthySeconds += 1;
+    } else {
+      down += 1;
+      if (down === o.blipS && streak >= o.relapseAfterS && relapseAt === null) relapseAt = i - down + 1;
+    }
+  }
+  const recovered = lastBad <= horizonS - o.stableS && m.finalDeficit === 0;
+  const finalAlerts = m.paging[horizonS - 1] ?? [];
+  const loss = Math.round((bad / horizonS + m.finalDeficit + (m.ordersLost > 0 ? 10 : 0)) * 10000) / 10000;
+
+  let verdict: Verdict;
+  if (!baseline) verdict = recovered ? 'fixes' : 'no_effect';
+  else if (m.ordersLost > baseline.ordersLost) verdict = 'unsafe';
+  else if (recovered) verdict = baseline.timeToRecoverS !== null && baseline.badSeconds <= bad ? 'no_effect' : 'fixes';
+  else if (relapseAt !== null && healthySeconds >= baseline.healthySeconds + o.relapseAfterS) verdict = 'relapses';
+  else if (loss < baseline.loss * 0.85 - 0.01) verdict = 'improves';
+  else if (loss > baseline.loss * 1.1 + 0.02 || finalAlerts.some((a) => !baseline.finalAlerts.includes(a))) verdict = 'worsens';
+  else verdict = 'no_effect';
+
+  return {
+    verdict,
+    badSeconds: bad,
+    // The first second without an alert, which is also what the monitor's "resolved" line in production marks.
+    timeToRecoverS: recovered ? (lastBad === 0 ? 0 : lastBad + 1) : null,
+    relapseAtS: recovered ? null : relapseAt,
+    healthySeconds,
+    finalAlerts,
+    alertsSeen,
+    finalDeficit: m.finalDeficit,
+    ordersLost: m.ordersLost,
+    loss,
+    strip: buckets.join(''),
+  };
+}
+
 type Opts = typeof DEFAULTS;
 
 function runBranch(
@@ -219,56 +307,16 @@ function runBranch(
   result.maxTier = maxTier;
   result.reversible = reversible;
 
-  let bad = 0;
-  let lastBad = 0;
-  let relapseAt: number | null = null;
-  let streak = 0;
-  const buckets = new Array<number>(Math.ceil(o.horizonS / 10)).fill(0);
-  for (let i = 1; i <= o.horizonS; i++) {
+  const m: Measured = { paging: [], healthy: [], finalDeficit: 0, ordersLost: 0 };
+  for (let i = 0; i < o.horizonS; i++) {
     advance(w, 1);
-    const paging = pagingAlerts(w);
-    if (paging.length > 0) {
-      for (const a of paging) if (!result.alertsSeen.includes(a.id)) result.alertsSeen.push(a.id);
-      buckets[Math.floor((i - 1) / 10)] = 1;
-      bad += 1;
-      lastBad = i;
-    }
-    // Alerts average over 30 seconds and hide a fix that only holds briefly, so look at the service itself.
-    if (deficit(objectives(w, 5)) === 0) {
-      streak += 1;
-      result.healthySeconds += 1;
-    } else {
-      if (streak >= RELAPSE_AFTER_S && relapseAt === null) relapseAt = i;
-      streak = 0;
-    }
+    m.paging.push(pagingAlerts(w).map((a) => a.id));
+    m.healthy.push(deficit(objectives(w, 5)) === 0);
   }
-  result.strip = buckets.join('');
   result.after = objectives(w, 45);
-  result.finalDeficit = deficit(result.after);
-  result.finalAlerts = pagingAlerts(w).map((a) => a.id);
-  result.ordersLost = w.counters.ordersLost - lostBefore;
-  result.badSeconds = bad;
-  const recovered = lastBad <= o.horizonS - o.stableS && result.finalDeficit === 0;
-  // The first second without an alert, which is also what the monitor's "resolved" line in production marks.
-  result.timeToRecoverS = recovered ? (lastBad === 0 ? 0 : lastBad + 1) : null;
-  result.relapseAtS = recovered ? null : relapseAt;
-  result.loss = Math.round((bad / o.horizonS + result.finalDeficit + (result.ordersLost > 0 ? 10 : 0)) * 10000) / 10000;
-
-  if (!baseline) {
-    result.verdict = recovered ? 'fixes' : 'no_effect';
-  } else if (result.ordersLost > baseline.ordersLost) {
-    result.verdict = 'unsafe';
-  } else if (recovered) {
-    result.verdict = baseline.timeToRecoverS !== null && baseline.badSeconds <= bad ? 'no_effect' : 'fixes';
-  } else if (relapseAt !== null && result.healthySeconds >= baseline.healthySeconds + RELAPSE_AFTER_S) {
-    result.verdict = 'relapses';
-  } else if (result.loss < baseline.loss * 0.85 - 0.01) {
-    result.verdict = 'improves';
-  } else if (result.loss > baseline.loss * 1.1 + 0.02 || result.finalAlerts.some((a) => !baseline.finalAlerts.includes(a))) {
-    result.verdict = 'worsens';
-  } else {
-    result.verdict = 'no_effect';
-  }
+  m.finalDeficit = deficit(result.after);
+  m.ordersLost = w.counters.ordersLost - lostBefore;
+  Object.assign(result, judge(m, baseline, { stableS: o.stableS, relapseAfterS: RELAPSE_AFTER_S, blipS: 1, bucketS: 10 }));
   result.held = result.verdict === 'fixes' ? 1 : 0;
   return result;
 }
