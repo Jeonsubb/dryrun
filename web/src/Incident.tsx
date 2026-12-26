@@ -187,7 +187,7 @@ function entry(e: Event, at: string, pinned: Event | null, onReview: () => void)
       return (
         <Entry key={key} at={at} kind="think" title={`Likely cause: ${d.title}`}>
           <p>
-            Confidence {Math.round(d.confidence * 100)}%. {(d.plans as unknown[]).length} plans proposed. <Evidence ids={d.evidence} />
+            Confidence {Math.round(d.confidence * 100)}%. {(d.plans as unknown[]).length === 1 ? '1 plan' : `${(d.plans as unknown[]).length} plans`} proposed. <Evidence ids={d.evidence} />
           </p>
         </Entry>
       );

@@ -310,9 +310,10 @@ export class RunContext {
     const valid = ids.filter((id) => this.evidence.has(id));
     const invalid = ids.filter((id) => !this.evidence.has(id));
     if (invalid.length > 0) {
-      this.emit('guardrail', {
+      // Once per agent and id: several findings often lean on the same invention.
+      this.note(`evidence:${who}:${invalid.join()}`, 'guardrail', {
         kind: 'evidence_rejected',
-        detail: `${who} cited ${invalid.length} id(s) that no tool returned: ${invalid.slice(0, 5).join(', ')}`,
+        detail: `${who} cited ${invalid.slice(0, 5).join(', ')}, which no tool returned`,
       });
     }
     return valid;
