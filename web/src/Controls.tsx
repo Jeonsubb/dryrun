@@ -8,6 +8,12 @@ const MODES: { id: Mode; title: string; blurb: string }[] = [
   { id: 'autonomous', title: 'Autonomous', blurb: 'Asks only before destructive, partial or stopgap plans.' },
 ];
 
+/** On a narrow screen the store is below the buttons, and a press would seem to do nothing. */
+function showStore() {
+  const main = document.querySelector('main');
+  if (main && main.getBoundingClientRect().top > window.innerHeight * 0.5) main.scrollIntoView({ behavior: 'smooth' });
+}
+
 export function Controls({ api }: { api: Api }) {
   const { state, post } = api;
   const env = state.env;
@@ -55,7 +61,13 @@ export function Controls({ api }: { api: Api }) {
         <ul className="scenarios">
           {state.meta?.scenarios.map((s) => (
             <li key={s.id}>
-              <button disabled={!live || busy !== null} onClick={() => act(s.id, '/scenario', { id: s.id })}>
+              <button
+                disabled={!live || busy !== null}
+                onClick={() => {
+                  showStore();
+                  void act(s.id, '/scenario', { id: s.id });
+                }}
+              >
                 <strong>{s.title}</strong>
                 <span>{s.blurb}</span>
               </button>
@@ -81,7 +93,7 @@ export function Controls({ api }: { api: Api }) {
         <ul className="plain">
           {state.meta?.faults.map((f) => (
             <li key={f.id}>
-              <button title={f.blurb} aria-pressed={active.has(f.id)} disabled={!live || busy !== null} onClick={() => act(f.id, '/faults', { id: f.id })}>
+              <button title={f.blurb} aria-pressed={active.has(f.id)} disabled={!live || busy !== null} onClick={() => (showStore(), void act(f.id, '/faults', { id: f.id }))}>
                 {f.title}
                 {active.has(f.id) && <em>active</em>}
               </button>
