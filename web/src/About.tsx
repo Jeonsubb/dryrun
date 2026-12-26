@@ -13,6 +13,8 @@ export function About({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
+    // The first thing that can take the focus is the button at the end, and the browser scrolls to it.
+    ref.current?.scrollTo(0, 0);
   }, []);
   return (
     <dialog ref={ref} className="about" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current?.close()}>
@@ -35,6 +37,9 @@ export function About({ onClose }: { onClose: () => void }) {
           The agents, the tool layer, the journal, the rehearsal engine and the policy are the real thing. The storefront is a simulator: a small model of five services, a database, a queue and two
           payment providers, written for this demo because it can be copied in a millisecond and broken by strangers. A real system needs a staging copy, a database branch or replayed traffic in its
           place, and those copies are less exact. That is why every change is checked again in production, and why there is a scenario where the rehearsal is wrong.
+        </p>
+        <p>
+          The repository also has a version without a simulator: a small shop with a real database, real requests, and one real process per plan. Run it with <code>npm run live</code>.
         </p>
         <h2>Try it with your own agent</h2>
         <p>
