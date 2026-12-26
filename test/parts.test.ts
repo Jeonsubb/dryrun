@@ -12,7 +12,7 @@ import { LlmHttpError, type LlmProvider, type LlmRequest } from '../src/runtime/
 import { MemoryJournal, SqliteJournal } from '../src/runtime/journal.js';
 import { DiagnoseSchema } from '../src/runtime/agents.js';
 import { INJECTION_TEXT } from '../src/world/faults.js';
-import { getAlerts } from '../src/world/observe.js';
+import { getAlerts, logPatterns, recentChanges } from '../src/world/observe.js';
 import { brokenWorld, healthyWorld } from './helpers.js';
 
 describe('simulator', () => {
@@ -64,6 +64,14 @@ describe('what the agents get to see', () => {
         expect(a.objective_missed_for_s).toBeLessThanOrEqual(brokenFor);
       }
     }
+  });
+
+  it('says in words that the bad release came before the trouble', () => {
+    const w = brokenWorld('conn_leak');
+    const { changes_newest_first: changes } = recentChanges(w, {}).data as { changes_newest_first: { target: string; happened: string }[] };
+    expect(changes.find((c) => c.target === 'catalog')!.happened).toMatch(/^\d+ s before the trouble began$/);
+    const { patterns_by_requests: patterns } = logPatterns(w, {}).data as { patterns_by_requests: { also_seen_before_window: boolean; first_seen: string }[] };
+    for (const p of patterns.filter((x) => x.also_seen_before_window)) expect(p.first_seen).toBe('long before the trouble began');
   });
 });
 

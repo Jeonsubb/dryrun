@@ -53,6 +53,19 @@ function missedForS(w: World, a: Alert): number {
   return s.length;
 }
 
+/**
+ * Where a moment lies relative to the start of the trouble, in words. Whether a
+ * deploy came before or after the first failure decides a diagnosis, and models get
+ * the subtraction wrong. Undefined while nothing is firing: then there is no trouble
+ * to compare with.
+ */
+function fromTrouble(w: World, t: number): string | undefined {
+  if (w.alerts.length === 0) return undefined;
+  const s = w.t - Math.max(...w.alerts.map((a) => missedForS(w, a))) - t;
+  if (s > 3600) return 'long before the trouble began';
+  return s === 0 ? 'when the trouble began' : s > 0 ? `${s} s before the trouble began` : `${-s} s after the trouble began`;
+}
+
 export function getAlerts(w: World): Observation {
   const alerts = w.alerts.map((a) => ({
     evidence: `alert:${a.id}`,
@@ -79,6 +92,7 @@ export function serviceOverview(w: World): Observation {
       status: s.status,
       version: s.version,
       deployed_s_ago: w.t - last.deployedAt,
+      deployed: fromTrouble(w, last.deployedAt),
       replicas: s.replicas,
       ready_replicas_pct: Math.round(s.readyShare * 100),
       load_rps: round(windowAvg(w, `svc.${id}.load_rps`, 30) ?? 0, 1),
@@ -240,6 +254,7 @@ export function logPatterns(w: World, args: { service?: string; since_s?: number
         lines: g.lines,
         requests_affected: g.requests,
         first_seen_s_ago: w.t - g.first,
+        first_seen: seenBefore && w.alerts.length > 0 ? 'long before the trouble began' : fromTrouble(w, g.first),
         last_seen_s_ago: w.t - g.last,
         also_seen_before_window: seenBefore,
       };
@@ -253,7 +268,7 @@ export function recentChanges(w: World, args: { since_s?: number }): Observation
     .filter((c) => c.t > since)
     .slice(-25)
     .reverse()
-    .map((c) => ({ evidence: `change:${c.id}`, t_ago_s: w.t - c.t, kind: c.kind, target: c.target, detail: c.detail, actor: c.actor }));
+    .map((c) => ({ evidence: `change:${c.id}`, t_ago_s: w.t - c.t, happened: fromTrouble(w, c.t), kind: c.kind, target: c.target, detail: c.detail, actor: c.actor }));
   return { data: { looked_back_s: w.t - since, changes_newest_first: changes }, evidence: changes.map((c) => c.evidence) };
 }
 
