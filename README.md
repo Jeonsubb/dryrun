@@ -54,7 +54,7 @@ A copy is never exactly production. So we broke the copies on purpose and measur
 
 ![At 20 percent error 98.9 percent of incidents are fixed by the first change, at 50 percent error 72.8 percent](docs/eval/fidelity.svg)
 
-Below 20% error it hardly matters. Above that, Dryrun mostly stops and calls a person instead of making a wrong change. Picking at random fixes 7.6%. Method, table and raw rows: [docs/eval/fidelity.md](docs/eval/fidelity.md). Run it yourself with `npm run eval:fidelity`.
+Up to 20% error it hardly matters. At 50% the first change fixes 73% of the incidents. Most of the misses are a call to a person (23%), not a wrong change (4%). Picking at random fixes 7.6%. Method, table and raw rows: [docs/eval/fidelity.md](docs/eval/fidelity.md). Run it yourself with `npm run eval:fidelity`.
 
 ## What is real and what is not
 
