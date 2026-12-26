@@ -13,6 +13,7 @@ import {
   effectiveCapacity,
   messageId,
   windowAvg,
+  type Alert,
   type LogLine,
   type PspId,
   type ServiceId,
@@ -35,17 +36,35 @@ function seriesSlice(w: World, name: string, windowS: number): number[] {
   return s.slice(Math.max(0, s.length - windowS));
 }
 
+/**
+ * How long the objective behind an alert has really been missed. An alert fires
+ * on an average and after a delay, so the trouble always starts earlier. A reader
+ * who takes the alert for the beginning rules out the true cause as too old.
+ */
+function missedForS(w: World, a: Alert): number {
+  const rule = ALERT_RULES.find((r) => r.id === a.id)!;
+  const s = w.metrics[rule.series] ?? [];
+  let healthyInARow = 0;
+  for (let i = s.length - 1 - (w.t - a.since); i >= 0; i--) {
+    const ok = rule.op === '<' ? s[i]! >= rule.threshold : s[i]! <= rule.threshold;
+    healthyInARow = ok ? healthyInARow + 1 : 0;
+    if (healthyInARow === 5) return s.length - i - 5;
+  }
+  return s.length;
+}
+
 export function getAlerts(w: World): Observation {
   const alerts = w.alerts.map((a) => ({
     evidence: `alert:${a.id}`,
     title: a.title,
     severity: a.severity,
     series: a.series,
+    objective_missed_for_s: missedForS(w, a),
     firing_for_s: w.t - a.since,
     value_30s_avg: round(a.value),
     threshold: a.threshold,
   }));
-  return { data: { now_t: w.t, firing: alerts }, evidence: alerts.map((a) => a.evidence) };
+  return { data: { firing: alerts }, evidence: alerts.map((a) => a.evidence) };
 }
 
 export function serviceOverview(w: World): Observation {
@@ -79,7 +98,6 @@ export function serviceOverview(w: World): Observation {
   }));
   return {
     data: {
-      now_t: w.t,
       services,
       endpoints,
       topology: {

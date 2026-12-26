@@ -12,6 +12,7 @@ import { LlmHttpError, type LlmProvider, type LlmRequest } from '../src/runtime/
 import { MemoryJournal, SqliteJournal } from '../src/runtime/journal.js';
 import { DiagnoseSchema } from '../src/runtime/agents.js';
 import { INJECTION_TEXT } from '../src/world/faults.js';
+import { getAlerts } from '../src/world/observe.js';
 import { brokenWorld, healthyWorld } from './helpers.js';
 
 describe('simulator', () => {
@@ -48,6 +49,21 @@ describe('simulator', () => {
     const w = healthyWorld();
     expect(() => applyAction(w, { name: 'scale_service', args: { service: 'checkout', replicas: 500 } }, { actor: 't' })).toThrow(ActionError);
     expect(() => applyAction(w, { name: 'drop_database', args: {} }, { actor: 't' })).toThrow(ActionError);
+  });
+});
+
+describe('what the agents get to see', () => {
+  it('dates the trouble from the first missed second, not from the alert', () => {
+    for (const id of ['bad_deploy', 'conn_leak', 'psp_key_expired', 'slow_query']) {
+      const w = brokenWorld(id);
+      const { firing } = getAlerts(w).data as { firing: { objective_missed_for_s: number; firing_for_s: number }[] };
+      const brokenFor = w.t - w.faults[0]!.at;
+      expect(firing.length).toBeGreaterThan(0);
+      for (const a of firing) {
+        expect(a.objective_missed_for_s).toBeGreaterThan(a.firing_for_s);
+        expect(a.objective_missed_for_s).toBeLessThanOrEqual(brokenFor);
+      }
+    }
   });
 });
 

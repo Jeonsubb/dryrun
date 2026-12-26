@@ -151,6 +151,8 @@ export interface Brief {
   severity: string;
   summary: string;
   focus: string;
+  /** Computed, not written by a model. Models are bad at time arithmetic, and a wrong start rules out the right cause. */
+  timing: string;
   alerts: unknown;
 }
 
@@ -248,12 +250,14 @@ Severity: sev1 = customers cannot pay or the site is down. sev2 = a user-facing 
 ${GROUND_RULES}
 
 Return exactly this shape:
-{"severity":"sev1|sev2|sev3","summary":"two sentences at most: what users experience and since when","impacted":["checkout"],"specialists":["logs","changes"],"focus":"what the specialists should check first"}`;
+{"severity":"sev1|sev2|sev3","summary":"two sentences at most: what users experience. No times","impacted":["checkout"],"specialists":["logs","changes"],"focus":"what the specialists should check first"}`;
 
 const specialistSystem = (role: Specialist) => `You are the ${role} specialist of Dryrun, an on-call incident response system. ${SYSTEM_MAP}
 You look at: ${ROLE_TOOLS[role].brief}.
 
-Your job: report what your data shows about this incident. Stay with what the data supports and put numbers in your claims. Check the timing: an error pattern or a change that was already there before the incident started is probably not the cause. Say what you can rule out.
+Your job: report what your data shows about this incident. Stay with what the data supports and put numbers in your claims. Say what you can rule out.
+Check the timing. A cause starts shortly before the trouble does, often a minute or two. Something that has been the same for much longer is background noise.
+Keep it short: at most 4 findings and 3 things you rule out, one sentence each, conclusions only.
 
 You may ask for more data, at most 2 calls, and only when what you have is not enough:
 ${toolHelp(ROLE_TOOLS[role].allowed)}
@@ -321,7 +325,7 @@ function renderObservations(list: ToolOutcome[]): string {
 }
 
 function renderBrief(b: Brief): string {
-  return `Incident (${b.severity}): ${b.summary}${b.focus ? `\nFocus: ${b.focus}` : ''}\nFiring alerts: ${j(b.alerts)}`;
+  return [`Incident (${b.severity}): ${b.summary}`, b.focus && `Focus: ${b.focus}`, b.timing, `Firing alerts: ${j(b.alerts)}`].filter(Boolean).join('\n');
 }
 
 function renderFindings(findings: Finding[]): string {
@@ -354,8 +358,13 @@ export async function runTriage(ctx: RunContext): Promise<{ triage: Triage; brie
     input: { observations: Object.fromEntries(ctx.observations) } satisfies AgentInput,
     maxTokens: 500,
   });
-  const firing = (alerts.data as { firing?: unknown }).firing ?? [];
-  return { triage, brief: { severity: triage.severity, summary: triage.summary, focus: triage.focus, alerts: firing } };
+  const firing = (alerts.data as { firing?: { objective_missed_for_s: number; firing_for_s: number }[] }).firing ?? [];
+  const oldest = (key: 'objective_missed_for_s' | 'firing_for_s') => Math.max(...firing.map((a) => a[key]));
+  const timing =
+    firing.length === 0
+      ? ''
+      : `Timing: the trouble began about ${oldest('objective_missed_for_s')} s ago. The first alert followed ${oldest('firing_for_s')} s ago, because alerts are delayed.`;
+  return { triage, brief: { severity: triage.severity, summary: triage.summary, focus: triage.focus, timing, alerts: firing } };
 }
 
 const MAX_ROUNDS = 2;
