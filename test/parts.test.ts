@@ -237,7 +237,7 @@ describe('a plan that goes around the problem', () => {
     const r = rehearse(brokenWorld('psp_key_expired'), [[backup], [rotate]]);
     const [away, repair] = [r.branches[0]!, r.branches[1]!];
     expect(away.verdict).toBe('fixes');
-    expect(away.leaves).toContain('primary payment provider');
+    expect(away.leaves).toBe('the primary payment provider (0% of its calls succeed)');
     expect(decide(away, 'supervised').reasons.join(' ')).toContain('does not repair it');
     expect(repair.leaves).toBeNull();
   });

@@ -166,7 +166,8 @@ export function goesAround(w: World, plan: ActionCall[]): string | null {
   const from = w.flags.psp_provider;
   const switches = plan.some((c) => c.name === 'set_flag' && c.args?.flag === 'psp_provider' && c.args?.value !== from);
   if (!switches || plan.some((c) => c.name === 'rotate_secret')) return null;
-  const ok = windowAvg(w, `psp.${from}.success_rate`, 30) ?? 1;
+  // The last seconds only: a longer average still holds the time before it broke.
+  const ok = windowAvg(w, `psp.${from}.success_rate`, 5) ?? 1;
   return ok < 0.9 ? `the ${from} payment provider (${Math.round(ok * 100)}% of its calls succeed)` : null;
 }
 

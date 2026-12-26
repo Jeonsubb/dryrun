@@ -466,7 +466,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
     // --- Production did not follow the rehearsal: decide by rehearsal whether to undo ---
     const missed =
       verify.unexpected.length > 0
-        ? `Stopped waiting after ${verify.waitedS}s: ${alertNames(verify.unexpected)} started firing, which the rehearsal never showed${verify.notReady?.length ? `. The ${verify.notReady.join(' and the ')}` : ''}`
+        ? `Stopped waiting after ${verify.waitedS}s: ${alertNames(verify.unexpected)} started firing, which the rehearsal never showed${verify.notReady?.length ? `. The ${verify.notReady.join(' and the ')}.` : ''}`
         : `Not recovered after ${verify.waitedS}s (rehearsal predicted ${approved.timeToRecoverS ?? '?'}s). Still firing: ${alertNames(verify.alerts)}`;
     phase(`verify:${attempt}`, 'verify', missed, {
       recovered: false,
