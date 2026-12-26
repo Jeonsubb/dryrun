@@ -314,6 +314,12 @@ function Summary({ run }: { run: Run }) {
           {o.actualRecoveryS !== null ? `${secs(o.actualRecoveryS)} after the change, ${o.predictedRecoveryS !== null ? `${secs(o.predictedRecoveryS)} predicted` : 'not predicted'}` : o.reason}
         </dd>
       </div>
+      {o.leaves && (
+        <div>
+          <dt>Left for you</dt>
+          <dd>Repair {o.leaves}. The plan only went around it.</dd>
+        </div>
+      )}
       {s && (
         <div>
           <dt>Work</dt>

@@ -15,7 +15,7 @@ import { decide, type Mode } from '../runtime/policy.js';
 import { planKey, rehearse, saferFirst, type BranchResult, type RehearsalReport } from '../runtime/rehearsal.js';
 import { ActionError, actionKey, applyAction, describeAction, type ActionCall, type ApplyResult } from '../world/actions.js';
 import { FAULT_BY_ID } from '../world/faults.js';
-import { ALERT_RULES, pagingAlerts } from '../world/world.js';
+import { ALERT_RULES, notReady, pagingAlerts } from '../world/world.js';
 
 const HORIZON_S = 480;
 /** The service has to stay healthy this long after a change before the incident counts as over. */
@@ -36,6 +36,8 @@ interface Applied {
   at: number;
   predictedS: number | null;
   alertsExpected: Set<string>;
+  /** Something broken that the plan only went around. */
+  leaves: string | null;
 }
 
 const title = (id: string) => ALERT_RULES.find((r) => r.id === id)?.title ?? id;
@@ -51,6 +53,7 @@ function digest(b: BranchResult, mode: Mode): Record<string, unknown> {
     ...(b.relapseAtS !== null ? { breaks_again_after_s: b.relapseAtS } : {}),
     ...(b.ordersLost > 0 ? { orders_deleted: b.ordersLost } : {}),
     ...(b.containment ? { stopgap: 'keeps orders coming in, does not remove the cause' } : {}),
+    ...(b.leaves ? { leaves_broken: b.leaves } : {}),
     ...(b.verdict === 'fixes' ? { held_on: b.copies > 1 ? `${b.held} of ${b.copies} copies` : 'not tried on the 15% off copies: two safer plans came first' } : {}),
     ...(b.failedWith.length > 0 ? { failed_with: b.failedWith } : {}),
     ...(b.finalAlerts.length > 0 ? { still_firing: b.finalAlerts.map(title) } : {}),
@@ -181,7 +184,7 @@ export class OutsideIncident {
       ctx.emit('action', { kind: 'apply_failed', action: plan.map(describeAction).join(' + '), detail: e.message, ok: false });
       return { applied: false, refused_because: [e.message] };
     }
-    this.applied = { plan, results, at: ctx.world.t, predictedS: b.timeToRecoverS, alertsExpected: new Set([...before, ...b.alertsSeen]) };
+    this.applied = { plan, results, at: ctx.world.t, predictedS: b.timeToRecoverS, alertsExpected: new Set([...before, ...b.alertsSeen]), leaves: b.leaves };
     const undoable = results.some((r) => r.undo);
     return {
       applied: true,
@@ -235,6 +238,7 @@ export class OutsideIncident {
         ...out,
         recovered: false,
         diverged: unexpected.length > 0 ? `${unexpected.map((p) => p.title).join(', ')} started firing, which the rehearsal never showed` : 'the store has not recovered in the predicted time',
+        ...(notReady(w).length > 0 ? { what_broke: notReady(w).map((x) => `the ${x}`) } : {}),
         next: a.results.some((r) => r.undo) ? 'Call undo_change to take the change back, then look again.' : 'This change cannot be taken back. Look for what else is wrong.',
       };
     }
@@ -243,12 +247,16 @@ export class OutsideIncident {
     const quiet = w.t - lastBad;
     if (quiet < STABLE_S) return { ...out, recovered: false, healthy_for_s: quiet, note: `Counts as recovered after ${STABLE_S}s without an alert.` };
     this.end(a, lastBad - a.at);
+    const left = [
+      ...(a.leaves ? [`repair ${a.leaves}: your plan only went around it`] : []),
+      ...(w.queue.dlq.length > 0 ? [`${w.queue.dlq.map((m) => m.id).join(', ')} in the dead-letter queue of orders`] : []),
+    ];
     return {
       ...out,
       recovered: true,
       recovered_after_s: lastBad - a.at,
       alerts_fired_for_s_in_total: lastBad - this.firstAlertAt(),
-      ...(w.queue.dlq.length > 0 ? { left_for_a_person: `${w.queue.dlq.map((m) => m.id).join(', ')} in the dead-letter queue of orders` } : {}),
+      ...(left.length > 0 ? { left_for_a_person: left } : {}),
       // Only a simulated store can tell. Now that it is over, the agent may compare.
       what_was_really_broken: w.faults.map((f) => FAULT_BY_ID[f.id]?.truth.rootCause ?? f.id),
     };
@@ -286,6 +294,7 @@ export class OutsideIncident {
       endedAtT: ctx.world.t,
       predictedRecoveryS: a.predictedS,
       actualRecoveryS: afterS,
+      leaves: a.leaves,
       attempts: this.n,
     });
   }

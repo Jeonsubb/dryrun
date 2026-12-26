@@ -47,6 +47,7 @@ export interface Outcome {
   rolledBack: Action[];
   predictedRecoveryS: number | null;
   actualRecoveryS: number | null;
+  leaves?: string | null;
   attempts: number;
 }
 
@@ -100,6 +101,8 @@ export interface Branch {
   maxTier: number;
   reversible: boolean;
   containment: boolean;
+  /** Something broken that the plan goes around without repairing it. */
+  leaves?: string | null;
   timeToRecoverS: number | null;
   relapseAtS: number | null;
   healthySeconds: number;

@@ -33,6 +33,8 @@ export interface BranchResult {
   reversible: boolean;
   /** True when the plan contains a stopgap (degraded mode) instead of removing the cause. */
   containment: boolean;
+  /** Something broken that the plan goes around without repairing it, such as the payment provider it moves away from. */
+  leaves: string | null;
   /** Replicas added across all services: a rough cost of the plan. */
   addedReplicas: number;
   /** Seconds within the horizon during which at least one paging alert was firing. */
@@ -159,6 +161,15 @@ export function isContainment(c: ActionCall): boolean {
   return c.name === 'set_flag' && c.args?.flag === 'checkout_degraded_mode' && c.args?.value === true;
 }
 
+/** What stays broken behind a plan that only goes around it, read from what production measured before the change. */
+export function goesAround(w: World, plan: ActionCall[]): string | null {
+  const from = w.flags.psp_provider;
+  const switches = plan.some((c) => c.name === 'set_flag' && c.args?.flag === 'psp_provider' && c.args?.value !== from);
+  if (!switches || plan.some((c) => c.name === 'rotate_secret')) return null;
+  const ok = windowAvg(w, `psp.${from}.success_rate`, 30) ?? 1;
+  return ok < 0.9 ? `the ${from} payment provider (${Math.round(ok * 100)}% of its calls succeed)` : null;
+}
+
 const PLAN_SEP = ' | ';
 
 export function planKey(plan: ActionCall[]): string {
@@ -283,6 +294,7 @@ function runBranch(
     maxTier,
     reversible,
     containment: plan.some(isContainment),
+    leaves: goesAround(source, plan),
     addedReplicas: 0,
     badSeconds: 0,
     timeToRecoverS: null,
@@ -346,6 +358,10 @@ export function saferFirst(a: BranchResult, b: BranchResult): number {
 
 const helps = (b: BranchResult) => b.verdict === 'improves' || b.verdict === 'relapses';
 
+/** Why a plan that works on every copy is not offered again. */
+export const TRIED = 'already tried in production, where it did not hold';
+/** The copy never showed what went wrong in production, so it cannot vouch for steps added to the same plan either. */
+export const TRIED_PART = 'contains a plan that did not hold in production, and on the copy the added steps make no difference';
 /**
  * Rehearses the proposed plans, then does what a model is bad at:
  *  - tries each distinct action on its own, so the effect of every step is known;
@@ -353,11 +369,6 @@ const helps = (b: BranchResult) => b.verdict === 'improves' || b.verdict === 're
  *    time (and tries pairs when no single action helps at all);
  *  - when a multi-step plan fixes it, drops the steps that turn out to be unnecessary.
  */
-/** Why a plan that works on every copy is not offered again. */
-export const TRIED = 'already tried in production, where it did not hold';
-/** The copy never showed what went wrong in production, so it cannot vouch for steps added to the same plan either. */
-export const TRIED_PART = 'contains a plan that did not hold in production, and on the copy the added steps make no difference';
-
 export function rehearse(world: World, plans: ActionCall[][], options: RehearsalOptions = {}): RehearsalReport {
   const o: Opts = { ...DEFAULTS, ...options };
   const started = performance.now();

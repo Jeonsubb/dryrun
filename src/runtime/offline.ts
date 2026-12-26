@@ -497,6 +497,7 @@ function postmortem(f: PostmortemFacts): unknown {
     timeline: f.timeline.map((t) => ({ at: `+${Math.round(t.at_s)}s`, event: t.event })),
     follow_ups: [
       ...(f.containment ? ['Remove the stopgap once the outside dependency is back, and reconcile the payments captured late.'] : []),
+      ...(f.left_broken ? [`Repair ${f.left_broken}. The plan only went around it.`] : []),
       'Add a regression check for this failure mode to the release pipeline.',
       'This review was written by the offline template because no model was available; have a person read it.',
     ],

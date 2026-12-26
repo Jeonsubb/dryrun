@@ -13,7 +13,7 @@
  */
 import { ActionError, applyAction, describeAction, type ActionCall, type ApplyResult } from '../world/actions.js';
 import { symptomFeatures } from '../world/observe.js';
-import { ALERT_RULES, pagingAlerts, type World } from '../world/world.js';
+import { ALERT_RULES, notReady, pagingAlerts, type World } from '../world/world.js';
 import {
   planLabel,
   runDiagnosis,
@@ -51,6 +51,8 @@ export interface RunOutcome {
   endedAtT: number;
   predictedRecoveryS: number | null;
   actualRecoveryS: number | null;
+  /** Something broken that the applied plan only went around. */
+  leaves?: string | null;
   attempts: number;
 }
 
@@ -63,7 +65,7 @@ const REHEARSAL = { horizonS: 480, maxRehearsals: 40 };
 const STALE_AFTER_S = 45;
 
 type ApplyStep = { ok: true; res: ApplyResult } | { ok: false; error: string };
-type Verify = { recovered: boolean; afterS: number | null; waitedS: number; alerts: string[]; unexpected: string[] };
+type Verify = { recovered: boolean; afterS: number | null; waitedS: number; alerts: string[]; unexpected: string[]; notReady?: string[] };
 /** A paging alert the rehearsal never showed ends the wait after this many seconds. */
 const UNEXPECTED_FOR_S = 15;
 
@@ -183,6 +185,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       endedAtT: clock.now(),
       predictedRecoveryS: predicted,
       actualRecoveryS: actual,
+      leaves: status === 'resolved' ? (picked?.leaves ?? null) : null,
       attempts,
     };
     const recorded = await ctx.step('outcome', () => outcome);
@@ -205,6 +208,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
           guardrails: guardrailNotes(events).slice(0, 8),
           timeline: timelineOf(events, detect.t),
           containment: picked?.containment ?? false,
+          left_broken: recorded.leaves ?? null,
         };
         const review = await runPostmortem(ctx, facts);
         ctx.note('postmortem', 'postmortem', { review });
@@ -432,7 +436,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
         }
         // Production is doing something the rehearsal never showed: stop waiting for it to get better.
         const unexpected = paging.filter((a) => !expected.has(a.id) && clock.now() - a.since >= UNEXPECTED_FOR_S).map((a) => a.id);
-        if (unexpected.length > 0) return { recovered: false, afterS: null, waitedS: clock.now() - startT, alerts: paging.map((a) => a.id), unexpected };
+        if (unexpected.length > 0) return { recovered: false, afterS: null, waitedS: clock.now() - startT, alerts: paging.map((a) => a.id), unexpected, notReady: notReady(ctx.world) };
       }
       return { recovered: false, afterS: null, waitedS: clock.now() - startT, alerts: pagingAlerts(ctx.world).map((a) => a.id), unexpected: [] };
     });
@@ -462,7 +466,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
     // --- Production did not follow the rehearsal: decide by rehearsal whether to undo ---
     const missed =
       verify.unexpected.length > 0
-        ? `Stopped waiting after ${verify.waitedS}s: ${alertNames(verify.unexpected)} started firing, which the rehearsal never showed`
+        ? `Stopped waiting after ${verify.waitedS}s: ${alertNames(verify.unexpected)} started firing, which the rehearsal never showed${verify.notReady?.length ? `. The ${verify.notReady.join(' and the ')}` : ''}`
         : `Not recovered after ${verify.waitedS}s (rehearsal predicted ${approved.timeToRecoverS ?? '?'}s). Still firing: ${alertNames(verify.alerts)}`;
     phase(`verify:${attempt}`, 'verify', missed, {
       recovered: false,
@@ -491,7 +495,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       [
         `${approved.label}, against this cause: ${rootCause.replace(/[.\s]+$/, '')}.`,
         verify.unexpected.length > 0
-          ? `${alertNames(verify.unexpected)} started firing right after it, so that comes from this change and not from the cause.`
+          ? `${alertNames(verify.unexpected)} started firing right after it${verify.notReady?.length ? ` (the ${verify.notReady.join(', the ')})` : ''}, so that comes from this change and not from the cause.`
           : `${alertNames(verify.alerts)} kept firing.`,
         undone ? 'It has been undone.' : 'It is still in effect.',
         firingBefore.length > 0 ? `Firing before it: ${alertNames(firingBefore)}.` : '',

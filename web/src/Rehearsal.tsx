@@ -33,6 +33,7 @@ function Row({ b, chosen, baseline }: { b: Branch; chosen: boolean; baseline: bo
       <th scope="row" title={rawPlan(b.plan)}>
         {baseline ? 'Do nothing' : sayPlan(b.plan)}
         {ORIGIN[b.origin] && <small>{ORIGIN[b.origin]}</small>}
+        {b.leaves && <small>goes around {b.leaves}</small>}
       </th>
       <td className="strip">
         {cells.length > 0 ? (

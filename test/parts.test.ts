@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { openAiCompatible, pickModel } from '../src/runtime/llm/providers.js';
 import { applyAction, ActionError } from '../src/world/actions.js';
 import { forkForRehearsal, forkWorld, advance, health } from '../src/world/world.js';
-import { planKey, rehearse, TRIED_PART } from '../src/runtime/rehearsal.js';
+import { goesAround, planKey, rehearse, TRIED_PART } from '../src/runtime/rehearsal.js';
 import { decide } from '../src/runtime/policy.js';
 import { redactInjection, sanitize, ToolRunner } from '../src/runtime/tools.js';
 import { matchEvidence, newChaos } from '../src/runtime/context.js';
@@ -226,6 +226,24 @@ describe('a plan that already failed in production', () => {
     const primary = { name: 'set_flag', args: { flag: 'psp_provider', value: 'primary' } };
     const r = rehearse(w, [[rollback], [primary]], { exclude: [planKey([rollback])] });
     expect(r.chosen?.plan).toHaveLength(2);
+  });
+});
+
+describe('a plan that goes around the problem', () => {
+  const backup = { name: 'set_flag', args: { flag: 'psp_provider', value: 'backup' } };
+  const rotate = { name: 'rotate_secret', args: { name: 'psp_api_key' } };
+
+  it('says what it leaves broken, and the person who is asked is told', () => {
+    const r = rehearse(brokenWorld('psp_key_expired'), [[backup], [rotate]]);
+    const [away, repair] = [r.branches[0]!, r.branches[1]!];
+    expect(away.verdict).toBe('fixes');
+    expect(away.leaves).toContain('primary payment provider');
+    expect(decide(away, 'supervised').reasons.join(' ')).toContain('does not repair it');
+    expect(repair.leaves).toBeNull();
+  });
+
+  it('is not said about a switch away from a provider that works', () => {
+    expect(goesAround(healthyWorld(), [backup])).toBeNull();
   });
 });
 

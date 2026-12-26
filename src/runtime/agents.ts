@@ -205,6 +205,8 @@ export interface PostmortemFacts {
   guardrails: string[];
   timeline: { at_s: number; event: string }[];
   containment: boolean;
+  /** Something broken that the plan only went around. */
+  left_broken: string | null;
 }
 
 export function digestBranch(b: BranchResult): BranchDigest {

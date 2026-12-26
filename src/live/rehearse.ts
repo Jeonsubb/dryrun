@@ -122,6 +122,7 @@ export async function rehearseLive(production: Target, load: Load, plans: Action
         maxTier: Math.max(1, ...plan.map((c) => LIVE_TIERS[c.name] ?? 3)) as Tier,
         reversible: applied[i]!.reversible,
         containment: false,
+        leaves: null,
         addedReplicas: 0,
         after: {},
         copies: 1,

@@ -47,7 +47,11 @@ export function decide(branch: BranchResult, mode: Mode): PolicyDecision {
   if (branch.addedReplicas > MAX_ADDED_REPLICAS) reasons.push(`cost guardrail: adds ${branch.addedReplicas} replicas (limit ${MAX_ADDED_REPLICAS})`);
   if (branch.containment) reasons.push('stopgap that changes how payments are taken: a human has to agree');
   if (mode === 'supervised' && tier === 2) reasons.push('tier 2 action in supervised mode');
-  if (reasons.length > 0) return { decision: 'needs_approval', tier, reasons };
+  if (reasons.length > 0) {
+    // Not a reason to ask by itself, but whoever is asked has to know it.
+    if (branch.leaves) reasons.push(`it goes around ${branch.leaves} and does not repair it`);
+    return { decision: 'needs_approval', tier, reasons };
+  }
 
   return {
     decision: 'auto',

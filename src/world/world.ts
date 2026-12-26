@@ -404,6 +404,11 @@ export function tripModelGap(w: World, change: string, undo: string): void {
   log(w, 'gateway', 'ERROR', 'readiness probe failed on most replicas after the last change');
 }
 
+/** Services that lost replicas, in words. It is what a person looks at first when a change went wrong. */
+export function notReady(w: World): string[] {
+  return SERVICE_IDS.filter((id) => w.services[id].readyShare < 1).map((id) => `${id} has only ${Math.round(w.services[id].readyShare * 100)}% of its replicas ready`);
+}
+
 export function clearModelGap(w: World): void {
   w.modelGap = { state: 'off' };
   w.services.gateway.readyShare = 1;
