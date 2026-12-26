@@ -1,0 +1,64 @@
+   3.0s  production: process 46284, 94 MB database, 60 requests per second
+   9.2s  broken on purpose: release 1.4.0 forgets to give database connections back when a search finds nothing
+  16.1s  ALERT  Fewer than 97% of requests succeed
+  17.1s  4 copies of the 94 MB database in 864 ms, one process each. Sending them the last 10 s of requests.
+  26.1s  4 of 4 copies show the incident after 9 s. Applying one plan to each and watching for 24 s.
+
+         do nothing                                             ########################  still broken
+         restart_service(service="shop")                        ###....#################  better for a moment, broken again after 7 s
+         rollback_deploy(service="shop")                        ###.....................  fixed after 4 s
+         set_config(service="shop", key="pool_size", value=16)  ###.........############  better for a moment, broken again after 12 s
+                                                                one character per second, # = an alert is firing
+
+  50.2s  best plan: rollback_deploy(service="shop") (tier 1, can be undone)
+  50.3s  applied to production: rollback_deploy(service="shop")
+  59.1s  production is healthy again after 4 s (the copy said 4 s)
+
+  61.1s  production: process 51980, 94 MB database, 60 requests per second
+  67.2s  broken on purpose: release 1.5.0 crashes on every order without a coupon
+  69.1s  ALERT  Fewer than 97% of requests succeed
+  70.3s  4 copies of the 94 MB database in 1028 ms, one process each. Sending them the last 10 s of requests.
+  74.4s  4 of 4 copies show the incident after 4 s. Applying one plan to each and watching for 24 s.
+
+         do nothing                                             ########################  still broken
+         restart_service(service="shop")                        ########################  still broken
+         rollback_deploy(service="shop")                        ###.....................  fixed after 4 s
+         set_config(service="shop", key="pool_size", value=16)  ########################  still broken
+                                                                one character per second, # = an alert is firing
+
+  98.4s  best plan: rollback_deploy(service="shop") (tier 1, can be undone)
+  98.5s  applied to production: rollback_deploy(service="shop")
+ 107.4s  production is healthy again after 4 s (the copy said 4 s)
+
+ 109.9s  production: process 56259, 94 MB database, 60 requests per second
+ 116.0s  broken on purpose: a cleanup script dropped the index that search needs
+ 118.9s  ALERT  Slowest 5% take longer than 500 ms
+ 120.1s  4 copies of the 94 MB database in 874 ms, one process each. Sending them the last 10 s of requests.
+ 124.1s  4 of 4 copies show the incident after 4 s. Applying one plan to each and watching for 24 s.
+
+         do nothing                                             ########################  still broken
+         restart_service(service="shop")                        ########################  still broken
+         set_config(service="shop", key="pool_size", value=16)  ########################  still broken
+         create_index(index="products_category_idx")            ###.....................  fixed after 4 s
+                                                                one character per second, # = an alert is firing
+
+ 149.1s  best plan: create_index(index="products_category_idx") (tier 2, can be undone)
+ 149.6s  applied to production: create_index(index="products_category_idx")
+ 159.0s  production is healthy again after 5 s (the copy said 4 s)
+
+ 162.6s  production: process 60534, 94 MB database, 60 requests per second
+ 168.6s  broken on purpose: an order that the worker cannot read blocks the queue
+ 174.6s  ALERT  More than 50 orders are waiting
+ 176.1s  4 copies of the 94 MB database in 1138 ms, one process each. Sending them the last 10 s of requests.
+ 180.1s  4 of 4 copies show the incident after 4 s. Applying one plan to each and watching for 24 s.
+
+         do nothing                                             ########################  still broken
+         restart_service(service="shop")                        ########################  still broken
+         set_config(service="shop", key="pool_size", value=16)  ########################  still broken
+         quarantine_message(queue="orders", message_id="79")    #.......................  fixed after 2 s
+                                                                one character per second, # = an alert is firing
+
+ 204.3s  best plan: quarantine_message(queue="orders", message_id="79") (tier 1, can be undone)
+ 204.3s  applied to production: quarantine_message(queue="orders", message_id="79")
+ 213.2s  production is healthy again after 4 s (the copy said 2 s)
+

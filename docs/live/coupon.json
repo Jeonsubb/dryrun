@@ -1,0 +1,1033 @@
+{
+ "fault": "coupon",
+ "title": "release 1.5.0 crashes on every order without a coupon",
+ "startedAt": "2026-12-26T02:45:27.070Z",
+ "rps": 60,
+ "products": 600000,
+ "dbMb": 94,
+ "copyMs": 1028,
+ "rehearsalS": 29.3,
+ "baseline": {
+  "verdict": "no_effect",
+  "badSeconds": 24,
+  "timeToRecoverS": null,
+  "relapseAtS": null,
+  "healthySeconds": 1,
+  "finalAlerts": [
+   "success"
+  ],
+  "alertsSeen": [
+   "success"
+  ],
+  "finalDeficit": 0.135,
+  "ordersLost": 0,
+  "loss": 1.135,
+  "strip": "111111111111111111111111",
+  "id": 0,
+  "plan": [],
+  "label": "do nothing",
+  "origin": "baseline",
+  "error": null,
+  "maxTier": 1,
+  "reversible": true,
+  "containment": false,
+  "addedReplicas": 0,
+  "after": {},
+  "copies": 1,
+  "held": 0,
+  "failedWith": [],
+  "pid": 52859,
+  "sickAfterS": 4,
+  "seconds": [
+   {
+    "ok": 58,
+    "total": 70,
+    "p95": 5,
+    "backlog": 0
+   },
+   {
+    "ok": 53,
+    "total": 64,
+    "p95": 8,
+    "backlog": 0
+   },
+   {
+    "ok": 47,
+    "total": 55,
+    "p95": 9,
+    "backlog": 0
+   },
+   {
+    "ok": 49,
+    "total": 59,
+    "p95": 7,
+    "backlog": 0
+   },
+   {
+    "ok": 44,
+    "total": 54,
+    "p95": 6,
+    "backlog": 0
+   },
+   {
+    "ok": 62,
+    "total": 72,
+    "p95": 16,
+    "backlog": 1
+   },
+   {
+    "ok": 0,
+    "total": 0,
+    "p95": 0,
+    "backlog": 1
+   },
+   {
+    "ok": 0,
+    "total": 0,
+    "p95": 0,
+    "backlog": 0
+   },
+   {
+    "ok": 70,
+    "total": 76,
+    "p95": 9,
+    "backlog": 0
+   },
+   {
+    "ok": 55,
+    "total": 64,
+    "p95": 5,
+    "backlog": 0
+   },
+   {
+    "ok": 60,
+    "total": 73,
+    "p95": 6,
+    "backlog": 0
+   },
+   {
+    "ok": 51,
+    "total": 61,
+    "p95": 8,
+    "backlog": 0
+   },
+   {
+    "ok": 48,
+    "total": 56,
+    "p95": 6,
+    "backlog": 0
+   },
+   {
+    "ok": 48,
+    "total": 58,
+    "p95": 6,
+    "backlog": 1
+   },
+   {
+    "ok": 44,
+    "total": 54,
+    "p95": 5,
+    "backlog": 0
+   },
+   {
+    "ok": 62,
+    "total": 72,
+    "p95": 6,
+    "backlog": 1
+   },
+   {
+    "ok": 0,
+    "total": 0,
+    "p95": 0,
+    "backlog": 1
+   },
+   {
+    "ok": 1,
+    "total": 1,
+    "p95": 4,
+    "backlog": 0
+   },
+   {
+    "ok": 69,
+    "total": 75,
+    "p95": 5,
+    "backlog": 0
+   },
+   {
+    "ok": 55,
+    "total": 66,
+    "p95": 6,
+    "backlog": 0
+   },
+   {
+    "ok": 61,
+    "total": 72,
+    "p95": 6,
+    "backlog": 0
+   },
+   {
+    "ok": 50,
+    "total": 60,
+    "p95": 6,
+    "backlog": 1
+   },
+   {
+    "ok": 48,
+    "total": 56,
+    "p95": 9,
+    "backlog": 1
+   },
+   {
+    "ok": 48,
+    "total": 58,
+    "p95": 6,
+    "backlog": 1
+   }
+  ]
+ },
+ "branches": [
+  {
+   "verdict": "no_effect",
+   "badSeconds": 24,
+   "timeToRecoverS": null,
+   "relapseAtS": null,
+   "healthySeconds": 1,
+   "finalAlerts": [
+    "success"
+   ],
+   "alertsSeen": [
+    "success"
+   ],
+   "finalDeficit": 0.135,
+   "ordersLost": 0,
+   "loss": 1.135,
+   "strip": "111111111111111111111111",
+   "id": 1,
+   "plan": [
+    {
+     "name": "restart_service",
+     "args": {
+      "service": "shop"
+     }
+    }
+   ],
+   "label": "restart_service(service=\"shop\")",
+   "origin": "proposed",
+   "error": null,
+   "maxTier": 1,
+   "reversible": false,
+   "containment": false,
+   "addedReplicas": 0,
+   "after": {},
+   "copies": 1,
+   "held": 0,
+   "failedWith": [],
+   "pid": 52861,
+   "sickAfterS": 4,
+   "seconds": [
+    {
+     "ok": 55,
+     "total": 70,
+     "p95": 7,
+     "backlog": 0
+    },
+    {
+     "ok": 53,
+     "total": 64,
+     "p95": 8,
+     "backlog": 1
+    },
+    {
+     "ok": 47,
+     "total": 55,
+     "p95": 9,
+     "backlog": 1
+    },
+    {
+     "ok": 49,
+     "total": 59,
+     "p95": 6,
+     "backlog": 0
+    },
+    {
+     "ok": 44,
+     "total": 54,
+     "p95": 9,
+     "backlog": 0
+    },
+    {
+     "ok": 62,
+     "total": 72,
+     "p95": 27,
+     "backlog": 0
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 1
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 0
+    },
+    {
+     "ok": 70,
+     "total": 76,
+     "p95": 16,
+     "backlog": 0
+    },
+    {
+     "ok": 55,
+     "total": 64,
+     "p95": 14,
+     "backlog": 0
+    },
+    {
+     "ok": 60,
+     "total": 73,
+     "p95": 11,
+     "backlog": 0
+    },
+    {
+     "ok": 51,
+     "total": 61,
+     "p95": 16,
+     "backlog": 0
+    },
+    {
+     "ok": 48,
+     "total": 56,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 48,
+     "total": 58,
+     "p95": 7,
+     "backlog": 1
+    },
+    {
+     "ok": 44,
+     "total": 54,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 62,
+     "total": 72,
+     "p95": 12,
+     "backlog": 1
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 1
+    },
+    {
+     "ok": 1,
+     "total": 1,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 69,
+     "total": 75,
+     "p95": 13,
+     "backlog": 0
+    },
+    {
+     "ok": 55,
+     "total": 66,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 61,
+     "total": 72,
+     "p95": 9,
+     "backlog": 0
+    },
+    {
+     "ok": 50,
+     "total": 60,
+     "p95": 11,
+     "backlog": 1
+    },
+    {
+     "ok": 48,
+     "total": 56,
+     "p95": 11,
+     "backlog": 1
+    },
+    {
+     "ok": 48,
+     "total": 58,
+     "p95": 7,
+     "backlog": 1
+    }
+   ]
+  },
+  {
+   "verdict": "fixes",
+   "badSeconds": 3,
+   "timeToRecoverS": 4,
+   "relapseAtS": null,
+   "healthySeconds": 20,
+   "finalAlerts": [],
+   "alertsSeen": [
+    "success"
+   ],
+   "finalDeficit": 0,
+   "ordersLost": 0,
+   "loss": 0.125,
+   "strip": "111000000000000000000000",
+   "id": 2,
+   "plan": [
+    {
+     "name": "rollback_deploy",
+     "args": {
+      "service": "shop"
+     }
+    }
+   ],
+   "label": "rollback_deploy(service=\"shop\")",
+   "origin": "proposed",
+   "error": null,
+   "maxTier": 1,
+   "reversible": true,
+   "containment": false,
+   "addedReplicas": 0,
+   "after": {},
+   "copies": 1,
+   "held": 1,
+   "failedWith": [],
+   "pid": 52865,
+   "sickAfterS": 4,
+   "seconds": [
+    {
+     "ok": 64,
+     "total": 70,
+     "p95": 7,
+     "backlog": 0
+    },
+    {
+     "ok": 64,
+     "total": 64,
+     "p95": 8,
+     "backlog": 0
+    },
+    {
+     "ok": 55,
+     "total": 55,
+     "p95": 7,
+     "backlog": 1
+    },
+    {
+     "ok": 59,
+     "total": 59,
+     "p95": 6,
+     "backlog": 0
+    },
+    {
+     "ok": 54,
+     "total": 54,
+     "p95": 9,
+     "backlog": 0
+    },
+    {
+     "ok": 72,
+     "total": 72,
+     "p95": 32,
+     "backlog": 0
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 1
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 0
+    },
+    {
+     "ok": 76,
+     "total": 76,
+     "p95": 16,
+     "backlog": 0
+    },
+    {
+     "ok": 64,
+     "total": 64,
+     "p95": 15,
+     "backlog": 1
+    },
+    {
+     "ok": 73,
+     "total": 73,
+     "p95": 12,
+     "backlog": 0
+    },
+    {
+     "ok": 61,
+     "total": 61,
+     "p95": 13,
+     "backlog": 1
+    },
+    {
+     "ok": 56,
+     "total": 56,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 58,
+     "total": 58,
+     "p95": 7,
+     "backlog": 2
+    },
+    {
+     "ok": 54,
+     "total": 54,
+     "p95": 13,
+     "backlog": 1
+    },
+    {
+     "ok": 72,
+     "total": 72,
+     "p95": 12,
+     "backlog": 1
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 1
+    },
+    {
+     "ok": 1,
+     "total": 1,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 75,
+     "total": 75,
+     "p95": 14,
+     "backlog": 0
+    },
+    {
+     "ok": 66,
+     "total": 66,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 72,
+     "total": 72,
+     "p95": 10,
+     "backlog": 3
+    },
+    {
+     "ok": 60,
+     "total": 60,
+     "p95": 13,
+     "backlog": 2
+    },
+    {
+     "ok": 56,
+     "total": 56,
+     "p95": 11,
+     "backlog": 1
+    },
+    {
+     "ok": 58,
+     "total": 58,
+     "p95": 6,
+     "backlog": 1
+    }
+   ]
+  },
+  {
+   "verdict": "no_effect",
+   "badSeconds": 24,
+   "timeToRecoverS": null,
+   "relapseAtS": null,
+   "healthySeconds": 1,
+   "finalAlerts": [
+    "success"
+   ],
+   "alertsSeen": [
+    "success"
+   ],
+   "finalDeficit": 0.136,
+   "ordersLost": 0,
+   "loss": 1.136,
+   "strip": "111111111111111111111111",
+   "id": 3,
+   "plan": [
+    {
+     "name": "set_config",
+     "args": {
+      "service": "shop",
+      "key": "pool_size",
+      "value": 16
+     }
+    }
+   ],
+   "label": "set_config(service=\"shop\", key=\"pool_size\", value=16)",
+   "origin": "proposed",
+   "error": null,
+   "maxTier": 1,
+   "reversible": true,
+   "containment": false,
+   "addedReplicas": 0,
+   "after": {},
+   "copies": 1,
+   "held": 0,
+   "failedWith": [],
+   "pid": 52868,
+   "sickAfterS": 4,
+   "seconds": [
+    {
+     "ok": 55,
+     "total": 70,
+     "p95": 7,
+     "backlog": 0
+    },
+    {
+     "ok": 53,
+     "total": 64,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 47,
+     "total": 55,
+     "p95": 7,
+     "backlog": 0
+    },
+    {
+     "ok": 49,
+     "total": 59,
+     "p95": 6,
+     "backlog": 0
+    },
+    {
+     "ok": 44,
+     "total": 54,
+     "p95": 9,
+     "backlog": 0
+    },
+    {
+     "ok": 62,
+     "total": 72,
+     "p95": 29,
+     "backlog": 1
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 1
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 0
+    },
+    {
+     "ok": 70,
+     "total": 76,
+     "p95": 16,
+     "backlog": 0
+    },
+    {
+     "ok": 55,
+     "total": 64,
+     "p95": 14,
+     "backlog": 0
+    },
+    {
+     "ok": 60,
+     "total": 73,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 51,
+     "total": 61,
+     "p95": 12,
+     "backlog": 1
+    },
+    {
+     "ok": 48,
+     "total": 56,
+     "p95": 9,
+     "backlog": 1
+    },
+    {
+     "ok": 48,
+     "total": 58,
+     "p95": 7,
+     "backlog": 1
+    },
+    {
+     "ok": 44,
+     "total": 54,
+     "p95": 6,
+     "backlog": 0
+    },
+    {
+     "ok": 62,
+     "total": 72,
+     "p95": 12,
+     "backlog": 1
+    },
+    {
+     "ok": 0,
+     "total": 0,
+     "p95": 0,
+     "backlog": 0
+    },
+    {
+     "ok": 1,
+     "total": 1,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 69,
+     "total": 75,
+     "p95": 13,
+     "backlog": 0
+    },
+    {
+     "ok": 55,
+     "total": 66,
+     "p95": 10,
+     "backlog": 0
+    },
+    {
+     "ok": 62,
+     "total": 73,
+     "p95": 9,
+     "backlog": 0
+    },
+    {
+     "ok": 49,
+     "total": 59,
+     "p95": 11,
+     "backlog": 0
+    },
+    {
+     "ok": 48,
+     "total": 56,
+     "p95": 12,
+     "backlog": 0
+    },
+    {
+     "ok": 48,
+     "total": 58,
+     "p95": 6,
+     "backlog": 0
+    }
+   ]
+  }
+ ],
+ "applied": "rollback_deploy(service=\"shop\")",
+ "decision": {
+  "decision": "auto",
+  "tier": 1,
+  "reasons": [
+   "tier 1 (reversible, low blast radius) and it recovered the service on 1 of 1 copies"
+  ]
+ },
+ "predictedS": 4,
+ "actualS": 4,
+ "seconds": [
+  {
+   "ok": 73,
+   "total": 73,
+   "p95": 9,
+   "backlog": 0
+  },
+  {
+   "ok": 66,
+   "total": 66,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 71,
+   "total": 71,
+   "p95": 7,
+   "backlog": 0
+  },
+  {
+   "ok": 64,
+   "total": 64,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 53,
+   "total": 53,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 59,
+   "total": 59,
+   "p95": 5,
+   "backlog": 2
+  },
+  {
+   "ok": 41,
+   "total": 55,
+   "p95": 7,
+   "backlog": 1
+  },
+  {
+   "ok": 63,
+   "total": 73,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 0,
+   "total": 0,
+   "p95": 0,
+   "backlog": 1
+  },
+  {
+   "ok": 116,
+   "total": 132,
+   "p95": 54,
+   "backlog": 0
+  },
+  {
+   "ok": 53,
+   "total": 63,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 47,
+   "total": 53,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 56,
+   "total": 64,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 46,
+   "total": 54,
+   "p95": 6,
+   "backlog": 1
+  },
+  {
+   "ok": 58,
+   "total": 70,
+   "p95": 7,
+   "backlog": 1
+  },
+  {
+   "ok": 50,
+   "total": 63,
+   "p95": 9,
+   "backlog": 1
+  },
+  {
+   "ok": 40,
+   "total": 48,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 45,
+   "total": 51,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 44,
+   "total": 53,
+   "p95": 24,
+   "backlog": 0
+  },
+  {
+   "ok": 38,
+   "total": 44,
+   "p95": 7,
+   "backlog": 0
+  },
+  {
+   "ok": 59,
+   "total": 68,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 53,
+   "total": 60,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 36,
+   "total": 46,
+   "p95": 4,
+   "backlog": 0
+  },
+  {
+   "ok": 54,
+   "total": 64,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 61,
+   "total": 70,
+   "p95": 7,
+   "backlog": 2
+  },
+  {
+   "ok": 42,
+   "total": 51,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 56,
+   "total": 65,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 53,
+   "total": 62,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 61,
+   "total": 68,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 48,
+   "total": 62,
+   "p95": 31,
+   "backlog": 0
+  },
+  {
+   "ok": 63,
+   "total": 67,
+   "p95": 7,
+   "backlog": 0
+  },
+  {
+   "ok": 52,
+   "total": 58,
+   "p95": 6,
+   "backlog": 1
+  },
+  {
+   "ok": 54,
+   "total": 59,
+   "p95": 5,
+   "backlog": 1
+  },
+  {
+   "ok": 32,
+   "total": 44,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 55,
+   "total": 69,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 56,
+   "total": 64,
+   "p95": 9,
+   "backlog": 0
+  },
+  {
+   "ok": 51,
+   "total": 58,
+   "p95": 5,
+   "backlog": 1
+  },
+  {
+   "ok": 37,
+   "total": 44,
+   "p95": 7,
+   "backlog": 0
+  },
+  {
+   "ok": 64,
+   "total": 64,
+   "p95": 9,
+   "backlog": 1
+  },
+  {
+   "ok": 57,
+   "total": 57,
+   "p95": 8,
+   "backlog": 0
+  },
+  {
+   "ok": 57,
+   "total": 57,
+   "p95": 5,
+   "backlog": 0
+  },
+  {
+   "ok": 70,
+   "total": 70,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 53,
+   "total": 53,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 54,
+   "total": 54,
+   "p95": 6,
+   "backlog": 2
+  },
+  {
+   "ok": 67,
+   "total": 67,
+   "p95": 6,
+   "backlog": 0
+  },
+  {
+   "ok": 70,
+   "total": 70,
+   "p95": 6,
+   "backlog": 0
+  }
+ ]
+}

@@ -148,7 +148,12 @@ Limits that keep a public demo alive: 40 sessions, 25 incidents per session, 30 
 
 ## What a real system has to provide
 
-The storefront in the demo is a simulator (see the README). To put Dryrun in front of a real service, four things are needed:
+The storefront in the console is a simulator (see the README). [`src/live`](src/live) does the same with one real service: 900 lines that copy a running shop, replay its traffic and use the verdicts and the policy above unchanged. [`docs/live`](docs/live) has the results. Two things came out of it that the simulator had hidden:
+
+- **A fresh copy is healthier than production.** A leak lives in the memory of the old process. So each copy first has to show the same alert, and only then is a plan applied to it.
+- **Real measurements are noisy.** One bad second is not a relapse. Two in a row are.
+
+To put Dryrun in front of a larger system, four things are needed:
 
 | Dryrun needs | Real candidates | What gets harder |
 | --- | --- | --- |

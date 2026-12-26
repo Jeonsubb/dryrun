@@ -60,12 +60,30 @@ Below 20% error it hardly matters. Above that, Dryrun mostly stops and calls a p
 
 The agents, the tool layer, the journal, the rehearsal, the policy and the MCP server are the real thing.
 
-The storefront is a simulator: five services, a database, a queue and two payment providers, one tick per second, written for this project because it can be copied in a millisecond and broken by strangers. Its copies are nearly perfect, so predictions in the demo are right to the second. Do not read that as a promise for a real system. That is why the experiment above exists, and why every change is checked again after it was applied.
+The storefront in the console is a simulator: five services, a database, a queue and two payment providers, one tick per second, written for this project because it can be copied in a millisecond and broken by strangers. Its copies are nearly perfect, so predictions in the console are right to the second. Do not read that as a promise for a real system. That is why the experiment above exists, and why every change is checked again after it was applied.
+
+There is also a small version without a simulator:
+
+```sh
+npm run live -- --fault leak
+```
+
+It starts a real shop process with a 94 MB SQLite database and 60 HTTP requests per second, deploys a release that leaks connections, snapshots the database, starts one process per plan, and sends each of them the requests production just got:
+
+```
+do nothing                                             ########################  still broken
+restart_service(service="shop")                        ###....#################  better for a moment, broken again after 7 s
+rollback_deploy(service="shop")                        ###.....................  fixed after 4 s
+set_config(service="shop", key="pool_size", value=16)  ###.........############  better for a moment, broken again after 12 s
+                                                       one character per second, # = an alert is firing
+```
+
+Then it applies the rollback to the running shop, which was healthy again after 4 seconds. Four different faults, the raw measurements and what this does not prove: [docs/live](docs/live).
 
 ## Tests
 
 ```sh
-npm test           # simulator, rehearsal, policy, router, crash recovery, attacks, MCP
+npm test           # simulator, rehearsal, policy, router, crash recovery, attacks, MCP, live copies
 npm run typecheck
 ```
 
@@ -76,9 +94,10 @@ npm run typecheck
 | `src/runtime` | Agents, orchestrator, journal, rehearsal, policy, model router, tool layer |
 | `src/world` | The simulated storefront: state, faults, actions, read tools |
 | `src/server` | HTTP API, event stream, sessions, MCP |
+| `src/live` | The same rehearsal on real processes: shop, traffic, copies |
 | `src/eval` | Experiments |
 | `web` | The console (React) |
-| `docs/eval` | Results with raw data |
+| `docs/eval`, `docs/live` | Results with raw data |
 
 ## Limits
 
