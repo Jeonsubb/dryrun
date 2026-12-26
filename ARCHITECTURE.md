@@ -94,7 +94,9 @@ After a change, production is watched until it has been healthy for 45 seconds. 
 - An alert the rehearsal never showed, firing for 15 seconds.
 - No recovery within 1.5 times the predicted time plus 90 seconds.
 
-In both cases the plan is marked as failed for this incident, the undo is rehearsed like any other plan, applied if production is better off without the change, and the commander gets told what failed.
+In both cases the plan is marked as failed for this incident. The undo is rehearsed like any other plan and applied if production is better off without the change. A failed plan does not come back with an extra step either: the copy never showed what went wrong in production, so it cannot vouch for the larger plan.
+
+Then the agents look again. They are told what was tried and against which cause, which alerts came from that change, and which were there before. Without this, a second investigation blames the change Dryrun itself just made and took back.
 
 ## Untrusted text
 
