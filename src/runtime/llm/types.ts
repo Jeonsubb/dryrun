@@ -1,0 +1,94 @@
+export interface LlmMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+/** Which task the call is for. The offline planner uses this instead of reading the prompt. */
+export type LlmTask = 'triage' | 'investigate' | 'diagnose' | 'refine' | 'postmortem';
+
+export interface LlmRequest {
+  agent: string;
+  task: LlmTask;
+  /** `fast` for the specialists, `smart` for synthesis. Providers map each tier to a model. */
+  tier: 'fast' | 'smart';
+  messages: LlmMessage[];
+  maxTokens: number;
+  temperature?: number;
+  /** The structured data the prompt was rendered from. */
+  input: unknown;
+}
+
+export interface LlmAttempt {
+  provider: string;
+  model: string;
+  ok: boolean;
+  status: number | null;
+  error: string | null;
+  latencyMs: number;
+  /** True when the failure was injected by the chaos panel instead of coming from the provider. */
+  injected: boolean;
+  /** Milliseconds waited before this attempt (backoff, Retry-After or client-side rate limit). */
+  waitedMs: number;
+  hedge: boolean;
+}
+
+export interface LlmResult {
+  text: string;
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  latencyMs: number;
+  attempts: LlmAttempt[];
+  /** True when the answer came from the offline rule-based planner, not from a model. */
+  offline: boolean;
+}
+
+export interface ProviderCall {
+  model: string;
+  messages: LlmMessage[];
+  maxTokens: number;
+  temperature: number;
+  json: boolean;
+  signal: AbortSignal;
+}
+
+export interface ProviderAnswer {
+  text: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface LlmProvider {
+  id: string;
+  /** Model per tier. Resolved against the provider's model list at startup. */
+  models: { fast: string; smart: string };
+  /** Client-side request budget per minute. */
+  rpm: number;
+  call(req: ProviderCall): Promise<ProviderAnswer>;
+  listModels?(signal: AbortSignal): Promise<string[]>;
+}
+
+export class LlmHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null,
+    readonly retryAfterMs: number | null = null,
+  ) {
+    super(message);
+    this.name = 'LlmHttpError';
+  }
+}
+
+export class LlmFormatError extends Error {
+  constructor(
+    message: string,
+    readonly raw: string,
+  ) {
+    super(message);
+    this.name = 'LlmFormatError';
+  }
+}
+
+/** The rule-based stand-in that answers when no model is reachable. */
+export type OfflinePlanner = (req: LlmRequest) => string;

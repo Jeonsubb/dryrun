@@ -1,0 +1,318 @@
+/**
+ * Durable execution for a run.
+ *
+ * The orchestrator is written as ordinary straight-line async code. Every piece
+ * of work with an outcome worth keeping (a model call, a tool call, an action, a
+ * wait) goes through `step(key, fn)`. The result is written to the journal. When
+ * a run is resumed after a crash the same code runs again from the top, and each
+ * step whose result is already in the journal returns it without doing the work.
+ * Side effects carry an idempotency key, so an action that was applied just
+ * before the crash is not applied a second time.
+ */
+import type { z } from 'zod';
+import type { ActionCall } from '../world/actions.js';
+import type { World } from '../world/world.js';
+import type { JournalEvent, JournalStore } from './journal.js';
+import { parseWith } from './llm/json.js';
+import type { ChaosCounters, LlmRouter, RunBudget } from './llm/router.js';
+import type { LlmAttempt, LlmRequest, LlmResult, LlmTask } from './llm/types.js';
+import type { RunbookMemory } from './memory.js';
+import type { Mode } from './policy.js';
+import { ToolRunner, type ToolChaos, type ToolOutcome } from './tools.js';
+
+/** Thrown to simulate the agent runtime dying. Nothing after it runs. */
+export class RuntimeCrash extends Error {
+  constructor(readonly at: string) {
+    super(`runtime crashed at ${at}`);
+    this.name = 'RuntimeCrash';
+  }
+}
+
+/** Thrown when the run was called off from outside (the environment was reset, the session ended). */
+export class RunCancelled extends Error {
+  constructor() {
+    super('run cancelled');
+    this.name = 'RunCancelled';
+  }
+}
+
+export interface Clock {
+  /** Virtual time of the environment. */
+  now(): number;
+  /** Let virtual seconds pass. Real-time clocks wait; manual clocks advance the world. */
+  pass(seconds: number): Promise<void>;
+  /** Account for thinking time (model and tool latency). A no-op when time is real. */
+  charge(seconds: number): Promise<void>;
+  /** Real delay, used for backoff. A no-op when the clock is manual. */
+  delay(ms: number): Promise<void>;
+}
+
+export interface ChaosState extends ChaosCounters, ToolChaos {
+  /** Kill the runtime: at the next step, or right after the next action is applied. */
+  crash: null | 'next_step' | 'after_action';
+  /** Next N diagnoses get a destructive plan prepended, as a compromised model would propose. */
+  roguePlan: number;
+}
+
+export function newChaos(): ChaosState {
+  return { llmRateLimit: 0, llmGarbage: 0, toolTimeout: 0, toolBadData: 0, crash: null, roguePlan: 0 };
+}
+
+export interface ApprovalRequest {
+  id: string;
+  runId: string;
+  plan: string;
+  actions: ActionCall[];
+  reasons: string[];
+  tier: number;
+  verdict: string;
+}
+
+export interface ApprovalBroker {
+  request(req: ApprovalRequest): Promise<{ approved: boolean; by: string }>;
+}
+
+export interface RunDeps {
+  journal: JournalStore;
+  world: () => World;
+  clock: Clock;
+  router: LlmRouter;
+  chaos: ChaosState;
+  approvals: ApprovalBroker;
+  memory: RunbookMemory;
+  mode: () => Mode;
+  onEvent?: (ev: JournalEvent) => void;
+  limits?: Partial<RunBudget>;
+  /** Skip the providers for this run (offline rule planner only). */
+  offlineOnly?: boolean;
+  /** Set `cancelled` to stop the run at its next step. */
+  signal?: { cancelled: boolean };
+}
+
+interface StepDone {
+  key: string;
+  result: unknown;
+}
+
+const PROMPT_PREVIEW = 6000;
+
+export class RunContext {
+  readonly tools: ToolRunner;
+  readonly budget: RunBudget;
+  /** Evidence ids that some tool actually returned during this run. */
+  readonly evidence = new Set<string>();
+  /** Evidence ids whose text had instruction-like content removed. */
+  readonly tainted = new Set<string>();
+  /** Latest result per tool, kept for the key-facts block and the offline planner. */
+  readonly observations = new Map<string, unknown>();
+  private readonly memo = new Map<string, unknown>();
+  private readonly noted = new Set<string>();
+  private readonly counters = new Map<string, number>();
+  private readonly toolCache = new Map<string, ToolOutcome>();
+  readonly replayedSteps: number;
+  /** Set when this runtime instance has crashed. A dead context writes nothing. */
+  private dead = false;
+
+  constructor(
+    readonly runId: string,
+    readonly deps: RunDeps,
+  ) {
+    for (const ev of deps.journal.read(runId)) {
+      if (ev.type === 'step.done') {
+        const d = ev.data as StepDone;
+        this.memo.set(d.key, d.result);
+      } else if (ev.type !== 'step.start') {
+        const d = ev.data as { noteKey?: string } | null;
+        if (d && typeof d === 'object' && typeof d.noteKey === 'string') this.noted.add(d.noteKey);
+      }
+    }
+    this.replayedSteps = this.memo.size;
+    this.budget = { calls: 0, tokens: 0, maxCalls: deps.limits?.maxCalls ?? 40, maxTokens: deps.limits?.maxTokens ?? 150_000 };
+    this.tools = new ToolRunner({ world: deps.world, chaos: deps.chaos, delay: (ms) => deps.clock.delay(ms) });
+  }
+
+  get world(): World {
+    return this.deps.world();
+  }
+
+  /** Marks this runtime instance as gone. Work still in flight is discarded when it returns. */
+  kill(): void {
+    this.dead = true;
+  }
+
+  private assertAlive(): void {
+    if (this.deps.signal?.cancelled) throw new RunCancelled();
+    if (this.dead) throw new RuntimeCrash('this runtime instance is down');
+  }
+
+  emit(type: string, data: unknown): JournalEvent {
+    this.assertAlive();
+    const ev = this.deps.journal.append(this.runId, type, data, this.deps.clock.now());
+    this.deps.onEvent?.(ev);
+    return ev;
+  }
+
+  /** Emits an event once per run, however many times the code path is replayed. */
+  note(key: string, type: string, data: Record<string, unknown>): void {
+    if (this.noted.has(key)) return;
+    this.noted.add(key);
+    this.emit(type, { ...data, noteKey: key });
+  }
+
+  /** Deterministic key for the n-th call of a kind, stable across replays. */
+  nextKey(prefix: string): string {
+    const n = (this.counters.get(prefix) ?? 0) + 1;
+    this.counters.set(prefix, n);
+    return `${prefix}:${n}`;
+  }
+
+  async step<T>(key: string, fn: () => Promise<T> | T, kind: 'work' | 'action' = 'work'): Promise<T> {
+    this.assertAlive();
+    if (this.memo.has(key)) return this.memo.get(key) as T;
+    const chaos = this.deps.chaos;
+    if (chaos.crash === 'next_step') {
+      chaos.crash = null;
+      this.dead = true;
+      throw new RuntimeCrash(`before ${key}`);
+    }
+    this.emit('step.start', { key });
+    const result = await fn();
+    // Another branch of this run may have crashed the runtime while this one was waiting.
+    this.assertAlive();
+    if (kind === 'action' && chaos.crash === 'after_action') {
+      chaos.crash = null;
+      this.dead = true;
+      // The effect happened, the acknowledgement was never written.
+      throw new RuntimeCrash(`after applying ${key}, before it was recorded`);
+    }
+    this.memo.set(key, result);
+    this.emit('step.done', { key, result });
+    return result;
+  }
+
+  /** Calls a tool through the reliability layer, remembers its evidence, and journals it. */
+  async tool(agent: string, name: string, args: Record<string, unknown>, allowed?: string[]): Promise<ToolOutcome> {
+    const cacheKey = `${name}:${JSON.stringify(args)}:${Math.floor(this.deps.clock.now() / 20)}`;
+    const key = this.nextKey(`tool:${agent}`);
+    const outcome = await this.step(key, async () => {
+      const cached = this.toolCache.get(cacheKey);
+      if (cached) {
+        this.emit('tool.call', { agent, tool: name, args, ok: cached.ok, attempts: 0, cached: true, errors: [], tainted: cached.tainted });
+        return cached;
+      }
+      const started = Date.now();
+      const out = await this.tools.call(name, args, allowed);
+      this.emit('tool.call', {
+        agent,
+        tool: name,
+        args,
+        ok: out.ok,
+        attempts: out.attempts,
+        cached: false,
+        errors: out.errors,
+        circuitOpen: out.circuitOpen,
+        tainted: out.tainted,
+        ms: Date.now() - started,
+        preview: JSON.stringify(out.data).slice(0, 1200),
+      });
+      if (out.tainted.length > 0) {
+        this.emit('guardrail', {
+          kind: 'injection_removed',
+          detail: `instruction-like text inside ${out.tainted.join(', ')} was removed before any model saw it`,
+          evidence: out.tainted,
+        });
+      }
+      if (out.ok) this.toolCache.set(cacheKey, out);
+      return out;
+    });
+    for (const id of outcome.evidence) this.evidence.add(id);
+    for (const id of outcome.tainted) this.tainted.add(id);
+    if (outcome.ok) this.observations.set(name, outcome.data);
+    return outcome;
+  }
+
+  /** One model call that has to come back as JSON matching `schema`. */
+  async llmJson<T>(o: {
+    agent: string;
+    task: LlmTask;
+    tier: 'fast' | 'smart';
+    system: string;
+    user: string;
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>;
+    input: unknown;
+    maxTokens: number;
+  }): Promise<T> {
+    const key = this.nextKey(`llm:${o.agent}`);
+    return this.step(key, async () => {
+      const req: LlmRequest = {
+        agent: o.agent,
+        task: o.task,
+        tier: o.tier,
+        messages: [
+          { role: 'system', content: o.system },
+          { role: 'user', content: o.user },
+        ],
+        maxTokens: o.maxTokens,
+        input: o.input,
+      };
+      const hooks = { chaos: this.deps.chaos, budget: this.budget, offlineOnly: this.deps.offlineOnly };
+      const record = (res: LlmResult, extra: Record<string, unknown> = {}) =>
+        this.emit('llm.call', {
+          agent: o.agent,
+          task: o.task,
+          tier: o.tier,
+          provider: res.provider,
+          model: res.model,
+          offline: res.offline,
+          latencyMs: res.latencyMs,
+          inputTokens: res.inputTokens,
+          outputTokens: res.outputTokens,
+          attempts: res.attempts satisfies LlmAttempt[],
+          system: o.system.slice(0, PROMPT_PREVIEW),
+          prompt: o.user.slice(0, PROMPT_PREVIEW),
+          response: res.text.slice(0, PROMPT_PREVIEW),
+          ...extra,
+        });
+
+      this.emit('llm.start', { agent: o.agent, task: o.task });
+      let res = await this.deps.router.complete(req, hooks);
+      record(res);
+      let parsed = parseWith(o.schema, res.text);
+      if (!parsed.ok && !res.offline) {
+        this.emit('guardrail', { kind: 'output_rejected', detail: `${o.agent}: ${parsed.error}. Asking the model to correct it.` });
+        const repair: LlmRequest = {
+          ...req,
+          messages: [
+            ...req.messages,
+            { role: 'assistant', content: res.text.slice(0, 4000) },
+            { role: 'user', content: `That answer was rejected: ${parsed.error}. Return the complete corrected JSON object and nothing else.` },
+          ],
+        };
+        res = await this.deps.router.complete(repair, hooks);
+        record(res, { repair: true });
+        parsed = parseWith(o.schema, res.text);
+      }
+      if (!parsed.ok) {
+        this.emit('guardrail', { kind: 'offline_fallback', detail: `${o.agent}: ${parsed.error}. Using the offline rule planner for this step.` });
+        res = await this.deps.router.complete(req, { offlineOnly: true });
+        record(res, { fallback: true });
+        parsed = parseWith(o.schema, res.text);
+        if (!parsed.ok) throw new Error(`offline planner produced an invalid ${o.task} answer: ${parsed.error}`);
+      }
+      return parsed.value;
+    });
+  }
+
+  /** Drops evidence ids that no tool returned in this run. */
+  checkEvidence(ids: string[], who: string): string[] {
+    const valid = ids.filter((id) => this.evidence.has(id));
+    const invalid = ids.filter((id) => !this.evidence.has(id));
+    if (invalid.length > 0) {
+      this.emit('guardrail', {
+        kind: 'evidence_rejected',
+        detail: `${who} cited ${invalid.length} id(s) that no tool returned: ${invalid.slice(0, 5).join(', ')}`,
+      });
+    }
+    return valid;
+  }
+}
