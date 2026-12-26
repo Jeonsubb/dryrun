@@ -28,6 +28,8 @@ In the console, press one of the five buttons under **Start here**. If you have 
 2. **The rehearsal turns out to be wrong.** Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way.
 3. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
 
+To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU and about 300 MB of memory, no database and no volume. Without a volume the journal starts empty after a new deployment.
+
 ## How it works
 
 Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
