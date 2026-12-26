@@ -5,7 +5,7 @@ import { forkForRehearsal, forkWorld, advance, health } from '../src/world/world
 import { planKey, rehearse } from '../src/runtime/rehearsal.js';
 import { decide } from '../src/runtime/policy.js';
 import { redactInjection, sanitize, ToolRunner } from '../src/runtime/tools.js';
-import { newChaos } from '../src/runtime/context.js';
+import { matchEvidence, newChaos } from '../src/runtime/context.js';
 import { extractJson, parseWith } from '../src/runtime/llm/json.js';
 import { LlmRouter } from '../src/runtime/llm/router.js';
 import { LlmHttpError, type LlmProvider, type LlmRequest } from '../src/runtime/llm/types.js';
@@ -49,6 +49,18 @@ describe('simulator', () => {
     const w = healthyWorld();
     expect(() => applyAction(w, { name: 'scale_service', args: { service: 'checkout', replicas: 500 } }, { actor: 't' })).toThrow(ActionError);
     expect(() => applyAction(w, { name: 'drop_database', args: {} }, { actor: 't' })).toThrow(ActionError);
+  });
+});
+
+describe('evidence ids', () => {
+  const known = new Set(['change:1', 'log:264', 'flags', 'db:pool']);
+  it('takes an id that is almost right for the one thing it can mean', () => {
+    expect(matchEvidence('changes:1', known)).toBe('change:1');
+    expect(matchEvidence('flags:psp_provider', known)).toBe('flags');
+    expect(matchEvidence(' log:264 ', known)).toBe('log:264');
+  });
+  it('does not guess', () => {
+    for (const id of ['change:7', 'topology', 'metric:db.cpu', 'db', 'log:26']) expect(matchEvidence(id, known)).toBeNull();
   });
 });
 

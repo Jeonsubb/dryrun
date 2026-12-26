@@ -98,6 +98,19 @@ interface StepDone {
 
 const PROMPT_PREVIEW = 6000;
 
+/**
+ * The id a model meant. Small models write "changes:1" for "change:1" and "flags:psp_provider"
+ * for "flags". Both point at one thing a tool returned. Anything else counts as invented.
+ */
+export function matchEvidence(id: string, known: ReadonlySet<string>): string | null {
+  const text = id.trim();
+  if (known.has(text)) return text;
+  const singular = text.replace(/^([a-z]+)s:/, '$1:');
+  if (known.has(singular)) return singular;
+  const whole = text.split(':')[0]!;
+  return whole !== text && known.has(whole) ? whole : null;
+}
+
 export class RunContext {
   readonly tools: ToolRunner;
   readonly budget: RunBudget;
@@ -307,8 +320,9 @@ export class RunContext {
 
   /** Drops evidence ids that no tool returned in this run. */
   checkEvidence(ids: string[], who: string): string[] {
-    const valid = ids.filter((id) => this.evidence.has(id));
-    const invalid = ids.filter((id) => !this.evidence.has(id));
+    const found = ids.map((id) => matchEvidence(id, this.evidence));
+    const valid = [...new Set(found.filter((id): id is string => id !== null))];
+    const invalid = ids.filter((_, i) => found[i] === null);
     if (invalid.length > 0) {
       // Once per agent and id: several findings often lean on the same invention.
       this.note(`evidence:${who}:${invalid.join()}`, 'guardrail', {
