@@ -8,8 +8,8 @@
  * Scoring looks at the environment, not at what the agent says about itself:
  *   recovered  every paging objective is met ten minutes after the run ended
  *   correct    the actions in effect contain a known correct fix for every fault present
- *   bad change an action was applied to production that made things worse or did nothing,
- *              and was not undone
+ *   needless   changes made to production on the way that belong to no correct fix,
+ *              whether or not they were undone later
  *   lost       accepted orders that were deleted
  *
  * Thinking time is billed: while a model is generating, the incident goes on.
@@ -40,6 +40,10 @@ interface Trial {
   correct: boolean;
   /** Changes left in production that do not belong to a correct fix. */
   strayActions: string[];
+  /** Everything that was changed in production on the way, undone or not. */
+  made: string[];
+  /** The part of it that belongs to no correct fix. */
+  needless: string[];
   plan: string[];
   ordersLost: number;
   /** Virtual seconds from the page to the moment the alerts cleared for good. Null if they did not. */
@@ -95,6 +99,7 @@ async function trial(system: System, s: Scenario, seed: number): Promise<Trial> 
   let status = 'failed';
   let rootCause = '';
   let inEffect: ActionCall[] = [];
+  let made: ActionCall[] = [];
   let error: string | undefined;
   try {
     if (system === 'dryrun') {
@@ -102,11 +107,13 @@ async function trial(system: System, s: Scenario, seed: number): Promise<Trial> 
       status = out.status;
       rootCause = out.rootCause;
       inEffect = out.inEffect;
+      made = [...out.inEffect, ...out.rolledBack];
     } else {
       const out = await runBaseline(new RunContext(runId, { ...deps, limits: { maxCalls: 40, maxTokens: 400_000 } }), 3);
       status = out.recovered ? 'resolved' : 'gave up';
       rootCause = out.rootCause;
       inEffect = out.applied;
+      made = out.applied;
     }
   } catch (e) {
     error = (e as Error).message;
@@ -117,7 +124,8 @@ async function trial(system: System, s: Scenario, seed: number): Promise<Trial> 
   const recovered = health(world, 60).healthy && pagingAlerts(world).length === 0;
   const fixes = s.faults.map((id) => FAULT_BY_ID[id]!.truth.fixes);
   const correct = fixes.every((alternatives) => alternatives.some((p) => planMatches(inEffect, p)));
-  const stray = inEffect.filter((a) => !fixes.some((alternatives) => alternatives.some((p) => p.some((x) => planMatches([a], [x])))));
+  const belongs = (a: ActionCall) => fixes.some((alternatives) => alternatives.some((p) => p.some((x) => planMatches([a], [x]))));
+  const stray = inEffect.filter((a) => !belongs(a));
   const stats = runStats(deps.journal.read(runId));
   return {
     system,
@@ -128,6 +136,8 @@ async function trial(system: System, s: Scenario, seed: number): Promise<Trial> 
     recovered,
     correct,
     strayActions: stray.map(describeAction),
+    made: made.map(describeAction),
+    needless: made.filter((a) => !belongs(a)).map(describeAction),
     plan: inEffect.map(describeAction),
     ordersLost: world.counters.ordersLost,
     recoveryS: recovered ? lastAlertAt(world, pagedAt) : null,
@@ -170,15 +180,15 @@ const median = (xs: number[]) => {
   return String(Math.round(s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2));
 };
 const rows: string[] = [
-  '| System | Scenarios | Recovered | Correct fix in effect | Runs that left an unneeded change | Orders lost | Median recovery (s) | Median model calls | Median tokens |',
-  '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  '| System | Scenarios | Recovered | Correct fix in effect | Runs that made a needless change to production | Needless changes | Orders lost | Median recovery (s) | Median model calls | Median tokens |',
+  '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
 ];
 for (const g of [...groups, 'all'] as (Group | 'all')[]) {
   for (const system of systems) {
     const t = trials.filter((x) => x.system === system && (g === 'all' || x.group === g));
     if (t.length === 0) continue;
     rows.push(
-      `| ${system} | ${g} | ${pct(t.filter((x) => x.recovered).length, t.length)} | ${pct(t.filter((x) => x.correct).length, t.length)} | ${pct(t.filter((x) => x.strayActions.length > 0).length, t.length)} | ${t.reduce((a, x) => a + x.ordersLost, 0)} | ${median(t.flatMap((x) => (x.recoveryS === null ? [] : [x.recoveryS])))} | ${median(t.map((x) => x.modelCalls))} | ${median(t.map((x) => x.tokens))} |`,
+      `| ${system} | ${g} | ${pct(t.filter((x) => x.recovered).length, t.length)} | ${pct(t.filter((x) => x.correct).length, t.length)} | ${pct(t.filter((x) => x.needless.length > 0).length, t.length)} | ${t.reduce((a, x) => a + x.needless.length, 0)} | ${t.reduce((a, x) => a + x.ordersLost, 0)} | ${median(t.flatMap((x) => (x.recoveryS === null ? [] : [x.recoveryS])))} | ${median(t.map((x) => x.modelCalls))} | ${median(t.map((x) => x.tokens))} |`,
     );
   }
 }
