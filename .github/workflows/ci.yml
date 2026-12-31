@@ -17,3 +17,16 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t dryrun .
+      # It has to start without any configuration, serve the console and hold the recorded answers.
+      - run: |
+          docker run -d --name dryrun -p 8787:8787 dryrun
+          for i in $(seq 30); do curl -sf localhost:8787/healthz && break; sleep 1; done
+          curl -sf localhost:8787/healthz
+          curl -sf localhost:8787/ | grep -q "<title>Dryrun"
+          docker exec dryrun test -s recorded/answers.json
+          docker logs dryrun
