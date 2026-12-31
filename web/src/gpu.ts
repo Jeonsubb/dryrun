@@ -10,6 +10,8 @@ const LIBRARY = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
 const CONTEXT = 8192;
 /** One call on a slow card. The router's own limits are made for providers in a data center. */
 const PATIENCE_MS = 240_000;
+/** One lost connection should not end a download of a gigabyte. */
+const ATTEMPTS = 6;
 
 /** The part of WebLLM that is used here. */
 interface Engine {
@@ -34,12 +36,25 @@ export async function stopModel(): Promise<void> {
   await e?.unload().catch(() => {});
 }
 
+/** What has arrived stays in the cache of the browser, so a new attempt goes on where the last one stopped. */
+async function load(lib: WebLlm, id: string, onProgress: (text: string) => void): Promise<Engine> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await lib.CreateMLCEngine(id, { initProgressCallback: (p) => onProgress(p.text.replace(/ It can take a while.*$/s, '')) }, { context_window_size: CONTEXT });
+    } catch (e) {
+      if (attempt === ATTEMPTS || !/network|fetch/i.test(String(e))) throw e;
+      onProgress('The connection was lost. Going on from there.');
+      await new Promise((r) => setTimeout(r, 1000 * attempt));
+    }
+  }
+}
+
 export async function modelInTab(id: string, onProgress: (text: string) => void): Promise<LlmProvider> {
   if (!('gpu' in navigator)) throw new Error('This browser does not offer WebGPU. Chrome and Edge do.');
   await stopModel();
   onProgress('Loading WebLLM');
   const lib = (await import(/* @vite-ignore */ LIBRARY)) as WebLlm;
-  const engine = await lib.CreateMLCEngine(id, { initProgressCallback: (p) => onProgress(p.text) }, { context_window_size: CONTEXT });
+  const engine = await load(lib, id, onProgress);
   running = engine;
   const name = id.replace(/-q4f16.*$/, '').replace(/-(\d)/, ' $1');
   return {
