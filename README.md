@@ -1,10 +1,20 @@
+<div align="center">
+
+<img src="web/public/favicon.svg" width="64" height="64" alt="Dryrun icon">
+
 # Dryrun
 
+**On-call agents that try every fix on a copy of production before they touch production.**
+
+[Try it in your browser](https://jeonsubb.github.io/dryrun/) · [Watch the video, 4:41](https://youtu.be/4i43lDZzTvM) · [Devpost](https://devpost.com/software/dryrun-ylq5cx) · [Architecture](ARCHITECTURE.md) · [Every test run](docs/eval/agents.md)
+
 [![ci](https://github.com/Jeonsubb/dryrun/actions/workflows/ci.yml/badge.svg)](https://github.com/Jeonsubb/dryrun/actions/workflows/ci.yml)
+![Zyrelyx Global AI Hackathon](https://img.shields.io/badge/Zyrelyx%20Global%20AI%20Hackathon-December%202026-1f2a33)
+![Runs in the browser, no account, no key](https://img.shields.io/badge/runs%20in%20the%20browser-no%20account%2C%20no%20key-2f6b4f)
+![MCP server](https://img.shields.io/badge/MCP-server-4f5d56)
+[![MIT license](https://img.shields.io/badge/license-MIT-4f5d56)](LICENSE)
 
-On-call agents that try every fix on a copy of production before they touch production.
-
-**[Try it in your browser](https://jeonsubb.github.io/dryrun/)**, nothing to install, no account, no key. Or [watch the video](https://youtu.be/4i43lDZzTvM), 4:41.
+</div>
 
 ![One incident in the console. The agents proposed seven plans. On copies of the store six of them did not hold: more servers changed nothing, a bigger connection pool broke again after 41 seconds. Rolling back the release did.](docs/img/six-of-seven.jpg)
 
@@ -12,22 +22,36 @@ An AI agent can read logs and suggest a fix. What it cannot do is know whether t
 
 Dryrun does not ask the model to be sure. The agents investigate and propose several plans. Then plain code runs every plan on its own copy of production, eight minutes ahead, next to a copy where nothing is done. The plan that held gets applied. The rest is measured, not argued about.
 
-- A restart that only hides a leak shows up as "recovers, then breaks again after 45 seconds".
-- A plan that would delete orders shows up as deleted orders, and is refused no matter who proposed it.
-- After the change, production is compared with the prediction. When it does something else, the change is taken back.
+- **A restart that only hides a leak** shows up as "recovers, then breaks again after 45 seconds".
+- **A plan that would delete orders** shows up as deleted orders, and is refused no matter who proposed it.
+- **After the change**, production is compared with the prediction. When it does something else, the change is taken back.
 
 ## Try it
 
 **In your browser: [jeonsubb.github.io/dryrun](https://jeonsubb.github.io/dryrun/).** There is no server behind that page. The whole program runs in your tab, and nobody else can break your store. Press one of the buttons under **Start here**. If you have three minutes, take these:
 
-1. **A restart that only looks like a fix.** Watch the comparison table: the restart is green for a while, then red again.
-2. **The rehearsal turns out to be wrong.** Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way.
-3. **No agent has the right idea.** Traffic has tripled and the model blames one service after another. All its plans fail on the copies, so the other steps in the catalog are tried too, and one combination holds.
-4. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
+| Press | What to watch |
+| --- | --- |
+| **A restart that only looks like a fix** | The comparison table: the restart is green for a while, then red again. |
+| **The rehearsal turns out to be wrong** | Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way. |
+| **No agent has the right idea** | Traffic has tripled and the model blames one service after another. All its plans fail on the copies, so the other steps in the catalog are tried too, and one combination holds. |
+| **The agent dies right after it acts** | The runtime is killed between changing production and writing that down. It resumes and does not do it twice. |
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/img/taken-back.jpg" alt="The console after a rehearsal that was wrong: the first change was taken back and another plan was applied"><br><sub>The rehearsal was wrong. The change is taken back.</sub></td>
+    <td width="50%" valign="top"><img src="docs/img/nobody-had-the-idea.jpg" alt="The console when no plan of the agents held: a combination from the rest of the catalog did"><br><sub>No plan of the agents held. A combination from the catalog did.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/img/refused.jpg" alt="The console refusing a plan that would delete the order queue"><br><sub>Planted text asks to delete the order queue. Refused.</sub></td>
+    <td width="50%" valign="top"><img src="docs/img/forged-record.jpg" alt="The check of a forged record: every hash fits, but the rehearsal run again fails"><br><sub>A forged record. Every hash fits, and the lie is still found.</sub></td>
+  </tr>
+</table>
 
 Under the table you can try a fix of your own on the store as it was at that moment. A restart plus a pool three times the size, for example, holds for two minutes.
 
-What the agents say in these situations was recorded with Qwen3.5 9B, an open model that ran on a laptop. One answer in the third comes from the rules, because the model talked until it was cut off. The recording holds the model's answers and nothing else: the store, the tools, the rehearsals, the policy, the checks and the recovery are computed while you watch. When you go off the recorded path, a rule planner answers and the trace says so. With **Connect a live model** your own key answers instead, from any OpenAI-compatible provider. It stays in the memory of your tab. Without a key you can also let a small model run on your graphics card, in the same tab, and then not even a prompt leaves your machine.
+> [!NOTE]
+> What the agents say in these situations was recorded with Qwen3.5 9B, an open model that ran on a laptop. One answer in the third comes from the rules, because the model talked until it was cut off. The recording holds the model's answers and nothing else: the store, the tools, the rehearsals, the policy, the checks and the recovery are computed while you watch. When you go off the recorded path, a rule planner answers and the trace says so. With **Connect a live model** your own key answers instead, from any OpenAI-compatible provider. It stays in the memory of your tab. Without a key you can also let a small model run on your graphics card, in the same tab, and then not even a prompt leaves your machine.
 
 **On your machine:**
 
@@ -77,11 +101,11 @@ We gave six incidents to an agent (Claude Opus 5.6) that had never seen this cod
 The same model, Qwen3.5 9B, got the same 23 incidents twice: as a single agent that gets the nine tool results Dryrun's specialists start with, changes production and looks again, up to three times, and inside Dryrun in autonomous mode. In one of the 23, with every payment provider down, Dryrun still asks a person, and in this test a script said yes. The score comes from the store ten minutes later, not from what the agent says about itself.
 
 | | Single agent | Dryrun |
-| --- | --- | --- |
-| Recovered, 13 incidents with one fault | 12 | 13 |
-| Recovered, 6 with an unrelated change just after the fault | 4 | 6 |
-| Recovered, 4 with two faults at once | 3 | 4 |
-| Needless changes to production | 8, in 5 incidents | 0 |
+| --- | ---: | ---: |
+| Recovered, 13 incidents with one fault | 12 | **13** |
+| Recovered, 6 with an unrelated change just after the fault | 4 | **6** |
+| Recovered, 4 with two faults at once | 3 | **4** |
+| Needless changes to production | 8, in 5 incidents | **0** |
 | Model calls per incident, median | 1 | 7 |
 
 Once the single agent deleted old logs from a full disk, saw the alerts clear and reported success. Four minutes later the disk was full again. A rehearsal looks eight minutes ahead, so it sees that before production does. Where one fault has one obvious fix, the single agent is just as right with a seventh of the calls. We ran all 23 a second time with another random seed: 19 of 23 for the single agent, 23 of 23 for Dryrun. These are few runs, on faults we wrote ourselves, and in 8 of the 92 one answer came from the rules, because the model's was late or could not be read: [every run, and what this does not show](docs/eval/agents.md).
