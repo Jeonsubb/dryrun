@@ -1,0 +1,36 @@
+# Lives on the "import" branch only. Takes the git bundle uploaded there, checks it, and
+# publishes its branches: main (the source) and gh-pages (the built demo).
+name: import
+on:
+  push:
+    branches: [import]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: import
+          path: drop
+      - name: Unpack
+        run: |
+          ls -la drop
+          git clone -b main drop/dryrun.bundle repo
+          git -C repo branch gh-pages origin/gh-pages
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check
+        working-directory: repo
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Publish
+        working-directory: repo
+        run: |
+          git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git push --force origin main gh-pages
