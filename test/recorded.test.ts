@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MemoryJournal } from '../src/runtime/journal.js';
-import { promptKey, recordedProvider } from '../src/runtime/llm/recorded.js';
+import { promptKey, recordedProvider, type Recording } from '../src/runtime/llm/recorded.js';
 import { LlmRouter, type CallHooks } from '../src/runtime/llm/router.js';
 import type { LlmProvider, LlmRequest } from '../src/runtime/llm/types.js';
 import { offlinePlanner } from '../src/runtime/offline.js';
-import { newSession, play, Recorder } from '../src/eval/record.js';
+import { newSession, play, Recorder, VARIANTS } from '../src/eval/record.js';
 import { SCENARIOS, Session } from '../src/server/sessions.js';
 
 /** A stand-in for a live model: slow by a different amount every time, and it answers like the rule planner. */
@@ -49,6 +50,27 @@ describe('recorded answers', () => {
     expect((await play(demo, id)).trail).toEqual(again.trail);
     expect(again.trail).not.toEqual(first.trail);
     live.close();
+    demo.close();
+  });
+});
+
+/**
+ * The public demo plays recorded/answers.json. Whoever changes a prompt, a tool or the simulator
+ * changes the questions, and this test says so. Then the situations have to be recorded again
+ * (npm run record).
+ */
+describe('the recording behind the demo', () => {
+  const recording = JSON.parse(readFileSync(new URL('../recorded/answers.json', import.meta.url), 'utf8')) as Recording;
+  const ways = SCENARIOS.flatMap((s) => VARIANTS.map((v) => ({ id: s.id, ...v })));
+
+  it.each(ways)('$id, $mode, approvals $approve: every question has its answer', async ({ id, mode, approve, times }) => {
+    const demo = newSession(recordedProvider(recording));
+    demo.setMode(mode);
+    for (let n = 0; n < times; n++) {
+      const p = await play(demo, id, { approve });
+      expect(p.offlineCalls).toBe(0);
+      if (approve) expect(p.status).toBe('resolved');
+    }
     demo.close();
   });
 });
