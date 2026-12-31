@@ -80,6 +80,8 @@ export interface LlmProvider {
   rpm: number;
   /** How many requests it works on at once. Others wait their turn here, before their timeout starts. */
   parallel?: number;
+  /** Replaces the router's time limit for one call. For models on slow hardware. */
+  timeoutMs?: number;
   call(req: ProviderCall): Promise<ProviderAnswer>;
   /** Set for a provider that plays back answers a model gave earlier. */
   recording?: RecordingInfo;

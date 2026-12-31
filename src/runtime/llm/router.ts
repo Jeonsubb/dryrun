@@ -198,7 +198,8 @@ export class LlmRouter {
     }
     const release = await this.slot(p);
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(new Error('timeout')), this.timeoutMs[req.tier]);
+    const limitMs = p.timeoutMs ?? this.timeoutMs[req.tier];
+    const timer = setTimeout(() => ctl.abort(new Error('timeout')), limitMs);
     const onOuterAbort = () => ctl.abort(new Error('cancelled'));
     meta.outer?.addEventListener('abort', onOuterAbort, { once: true });
     try {
@@ -218,7 +219,7 @@ export class LlmRouter {
       const cancelled = meta.outer?.aborted === true;
       const timedOut = ctl.signal.aborted && !cancelled;
       const status = e instanceof LlmHttpError ? e.status : null;
-      const msg = cancelled ? 'cancelled (the other request answered first)' : timedOut ? `timeout after ${this.timeoutMs[req.tier]}ms` : String((e as Error).message ?? e);
+      const msg = cancelled ? 'cancelled (the other request answered first)' : timedOut ? `timeout after ${limitMs}ms` : String((e as Error).message ?? e);
       record(false, status, msg.slice(0, 240), false);
       if (!cancelled && !p.recording) this.recordFailure(p.id, status === 401 || status === 403 || status === 404);
       if (e instanceof LlmHttpError) throw e;

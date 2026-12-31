@@ -297,9 +297,22 @@ function ApprovalBox({ api }: { api: Api }) {
   );
 }
 
-function Summary({ run }: { run: Run }) {
+/** What the agents wanted to do and what the copies said about it. */
+function keptOut(events: Event[]): string | null {
+  const plans = new Map<string, boolean>();
+  for (const e of events) {
+    if (e.type !== 'rehearsal' || /^(undo|gate|recheck)|:recheck/.test(String(e.data.key))) continue;
+    for (const b of (e.data as RehearsalData).branches) if (b.origin === 'proposed') plans.set(b.label, b.verdict === 'fixes');
+  }
+  const failed = [...plans.values()].filter((held) => !held).length;
+  if (failed === 0) return null;
+  return plans.size === 1 ? 'The one plan the agents had. It did not hold on a copy.' : `${failed} of ${plans.size} plans the agents proposed. They did not hold on a copy.`;
+}
+
+function Summary({ run, events }: { run: Run; events: Event[] }) {
   const o = run.outcome;
   const s = run.stats;
+  const kept = keptOut(events);
   if (!o) return run.error ? <p className="summary">{run.error}</p> : null;
   return (
     <dl className="summary">
@@ -317,6 +330,12 @@ function Summary({ run }: { run: Run }) {
           {o.actualRecoveryS !== null ? `${secs(o.actualRecoveryS)} after the change, ${o.predictedRecoveryS !== null ? `${secs(o.predictedRecoveryS)} predicted` : 'not predicted'}` : o.reason}
         </dd>
       </div>
+      {kept && (
+        <div>
+          <dt>Kept out</dt>
+          <dd>{kept}</dd>
+        </div>
+      )}
       {o.leaves && (
         <div>
           <dt>Left for you</dt>
@@ -406,6 +425,14 @@ function Runbooks({ api }: { api: Api }) {
   );
 }
 
+/** What is about to happen, for somebody who sees this for the first time. */
+const PATH: [string, string][] = [
+  ['Agents propose', 'Specialists read logs, metrics and changes. A commander names a cause and suggests fixes. It may be wrong.'],
+  ['Copies tell', 'Every fix runs on its own copy of the store, eight minutes ahead, next to a copy where nothing is done.'],
+  ['A policy decides', 'Small and reversible is applied. Bigger ones wait for you. What deletes orders is refused.'],
+  ['Production is checked', 'When it does something no copy showed, the change is taken back and the agents look again.'],
+];
+
 export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
   const { state, view } = api;
   const [tab, setTab] = useState<Tab>('story');
@@ -452,12 +479,25 @@ export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
       {waiting && tab !== 'runbooks' && (
         <div className="empty first">
           {env.injected.length === 0 ? (
-            <p>
-              The storefront is healthy. Pick a situation under <b>Start here</b> and watch the agents work it out. Each one takes about a minute.{' '}
-              <button className="link" onClick={onAbout}>
-                What is real here, and what is simulated?
-              </button>
-            </p>
+            <>
+              <p>The store is healthy. Break it and watch the agents work it out. It takes about a minute.</p>
+              <p className="go">
+                <button className="primary" disabled={state.conn !== 'live'} onClick={() => void api.post('/scenario', { id: 'mask' })}>
+                  Start an outage
+                </button>
+                <button className="link" onClick={onAbout}>
+                  What is real here, and what is simulated?
+                </button>
+              </p>
+              <ol className="path">
+                {PATH.map(([t, d]) => (
+                  <li key={t}>
+                    <b>{t}</b>
+                    {d}
+                  </li>
+                ))}
+              </ol>
+            </>
           ) : (
             <p>Something is breaking. The pager goes off once an objective has been missed for long enough.</p>
           )}
@@ -465,7 +505,7 @@ export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
       )}
       {run && tab === 'story' && (
         <>
-          <Summary run={run} />
+          <Summary run={run} events={events} />
           <Pinned events={events} />
           <Story run={run} events={events} onReview={() => setTab('review')} />
         </>

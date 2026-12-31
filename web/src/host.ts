@@ -4,7 +4,8 @@
  * back the same way (transport.ts).
  *
  * Nothing leaves the tab, except for the calls to a model that the visitor connects
- * with a key of their own. The key stays in the memory of this worker.
+ * with a key of their own. The key stays in the memory of this worker. A model can also
+ * run right here (gpu.ts), and then nothing leaves at all.
  */
 import { z } from 'zod';
 import { createApp } from '../../src/server/app';
@@ -15,6 +16,7 @@ import { recordedProvider, type Recording } from '../../src/runtime/llm/recorded
 import { LlmRouter } from '../../src/runtime/llm/router';
 import { offlinePlanner } from '../../src/runtime/offline';
 import recording from '../../recorded/answers.json';
+import { modelInTab, stopModel } from './gpu';
 import type { FromHost, ToHost } from './transport';
 
 const recorded = recordedProvider(recording as Recording);
@@ -29,6 +31,9 @@ const sessions = new SessionManager(journal, router, {
   runTokens: 200_000,
 });
 
+/** How far the model for this tab has come, while it loads. */
+let loading = '';
+
 const app = createApp({
   journal,
   router,
@@ -39,15 +44,30 @@ const app = createApp({
     api.post('/api/model', async (c) => {
       const env = z.record(z.string().max(400)).safeParse(await c.req.json().catch(() => null));
       if (!env.success) return c.json({ error: 'expected settings as text' }, 400);
+      if (env.data.MODEL_IN_TAB) {
+        try {
+          router.use([await modelInTab(env.data.MODEL_IN_TAB, (text) => (loading = text))]);
+          return c.json({ ok: true });
+        } catch (e) {
+          await stopModel();
+          router.use([recorded]);
+          return c.json({ error: `The model did not start: ${(e as Error).message ?? e}` }, 400);
+        } finally {
+          loading = '';
+        }
+      }
       const setups = providersFromEnv(env.data);
       if (setups.length === 0) return c.json({ error: 'a key is missing' }, 400);
       const { ready, notes } = await resolveProviders(setups);
       if (ready.length === 0) return c.json({ error: notes.join('; ') || 'the provider did not answer' }, 400);
       router.use(ready);
+      await stopModel();
       return c.json({ ok: true, notes });
     });
-    api.delete('/api/model', (c) => {
+    api.get('/api/model/loading', (c) => c.json({ text: loading }));
+    api.delete('/api/model', async (c) => {
       router.use([recorded]);
+      await stopModel();
       return c.json({ ok: true });
     });
   },
