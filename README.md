@@ -43,6 +43,8 @@ To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU and about 3
 
 ## How it works
 
+![Agents propose: triage, five specialists, commander. Code decides: rehearsal, policy, apply, verify. A person approves risky plans, your own agent goes through the same gate, and every step is in a journal.](docs/img/architecture.jpg)
+
 Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. When none of them works, the commander sees the results and proposes again, and when that fails too, the rehearsal goes through the rest of the catalog on its own. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
 
 Everything is journaled, so a run survives the death of its process. The journal is also a record you can check without trusting anybody: it holds the state of the store at every rehearsal, so all of them can be run again. Download one from the console and try it, or press "Check a forged copy" there.
