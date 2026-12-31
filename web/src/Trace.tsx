@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ms, secs } from './format';
+import { download } from './transport';
 import type { Event, Run } from './types';
 
 type Kind = 'model' | 'tool' | 'guard' | 'other';
@@ -17,11 +18,11 @@ function line(e: Event): { who: string; what: string; right: string; bad: boolea
   switch (e.type) {
     case 'llm.call': {
       const failed = (d.attempts as { ok: boolean }[]).filter((a) => !a.ok).length;
-      const extra = [d.repair ? 'asked to repair its answer' : '', failed ? `${failed} failed attempt${failed > 1 ? 's' : ''} first` : ''].filter(Boolean).join(', ');
+      const extra = [d.recorded ? 'recorded' : '', d.repair ? 'asked to repair its answer' : '', failed ? `${failed} failed attempt${failed > 1 ? 's' : ''} first` : ''].filter(Boolean).join(', ');
       return {
         who: d.agent,
         what: `${d.offline ? 'rule planner' : d.model} answered "${d.task}"${extra ? ` (${extra})` : ''}`,
-        right: d.offline ? '' : `${ms(d.latencyMs)}, ${d.inputTokens} in, ${d.outputTokens} out`,
+        right: d.offline ? '' : `${d.recorded ? 'took ' : ''}${ms(d.latencyMs)}, ${d.inputTokens} in, ${d.outputTokens} out`,
         bad: failed > 0,
       };
     }
@@ -51,7 +52,7 @@ function Detail({ e }: { e: Event }) {
   if (e.type === 'llm.call')
     return (
       <div className="detail">
-        {(d.attempts as { provider: string; model: string; ok: boolean; status: number | null; error: string | null; latencyMs: number; injected: boolean; waitedMs: number }[]).length > 0 && (
+        {!d.recorded && d.attempts.length > 0 && (
           <>
             <h4>Attempts</h4>
             <ul>
@@ -126,9 +127,9 @@ export function Trace({ run, events, sid }: { run: Run; events: Event[]; sid: st
             </button>
           ))}
         </div>
-        <a href={`/api/sessions/${sid}/runs/${run.id}/trace`} download>
+        <button className="link" onClick={() => void download(`/api/sessions/${sid}/runs/${run.id}/trace`, `dryrun-trace-${run.id}.json`)}>
           Download the full journal (JSON)
-        </a>
+        </button>
       </div>
       <ul>
         {rows.map((e) => {

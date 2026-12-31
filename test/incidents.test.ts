@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { FAULTS, planMatches, setLogInjection } from '../src/world/faults.js';
+import { FAULTS, injectFault, planMatches, setLogInjection } from '../src/world/faults.js';
 import { advance, health } from '../src/world/world.js';
 import { autoApprover } from '../src/runtime/harness.js';
 import type { ApprovalRequest } from '../src/runtime/context.js';
+import type { LlmProvider } from '../src/runtime/llm/types.js';
 import { brokenWorld, ofType, runOn } from './helpers.js';
 
 describe('every fault in the catalog, start to finish (offline planner)', () => {
@@ -96,6 +97,41 @@ describe('when nothing in the catalog is enough', () => {
     const { outcome, world } = await runOn(flood(), { approvals: autoApprover(() => false) });
     expect(outcome.status).toBe('escalated');
     expect(world.changes.some((c) => c.actor === 'dryrun')).toBe(false);
+  });
+});
+
+describe('two faults, one of them louder', () => {
+  /** A model that only ever sees the biggest problem in front of it. */
+  const shortSighted: LlmProvider = {
+    id: 'stub',
+    models: { fast: 'stub', smart: 'stub' },
+    rpm: 1e9,
+    async call(req) {
+      const [system, user] = [req.messages[0]!.content, req.messages[1]!.content];
+      const plan = user.includes('"cache_ttl_sec":1,')
+        ? { name: 'set_config', args: { service: 'catalog', key: 'cache_ttl_sec', value: 300 } }
+        : { name: 'set_flag', args: { flag: 'psp_provider', value: 'backup' } };
+      const answer = system.includes('triage agent')
+        ? { severity: 'sev1', summary: 'It is broken.', specialists: ['changes'], focus: '' }
+        : system.includes('None of the candidate plans')
+          ? { analysis: 'No idea what else it could be.', plans: [] }
+          : system.includes('incident commander')
+            ? { root_cause: `Something about ${Object.values(plan.args)[1]}.`, confidence: 0.8, plans: [{ rationale: '', actions: [plan] }] }
+            : { findings: [], ruled_out: [], need: [] };
+      return { text: JSON.stringify(answer), inputTokens: 1, outputTokens: 1 };
+    },
+  };
+
+  it('repairs the loud one, looks again, and repairs the other', async () => {
+    const w = brokenWorld('cache_ttl', (x) => injectFault(x, 'psp_key_expired'));
+    const { outcome, events, world } = await runOn(w, { providers: [shortSighted] });
+    expect(outcome.status).toBe('resolved');
+    expect(outcome.inEffect.map((a) => a.name)).toEqual(['set_config', 'set_flag']);
+    expect(outcome.rootCause).toBe('Two things were broken. Something about cache_ttl_sec. Something about backup.');
+    const second = ofType(events, 'llm.call').filter((d) => d.task === 'triage')[1]!;
+    expect(String(second.prompt)).toContain('It helped and stays in effect');
+    advance(world, 300);
+    expect(health(world).healthy).toBe(true);
   });
 });
 

@@ -86,7 +86,7 @@ export class RunbookMemory {
     const now = Date.now();
     const existing = this.match(features);
     const rb: RunbookRecord = {
-      id: existing?.id ?? `rb_${hash(this.scope + features.join('|'))}`,
+      id: existing?.id ?? `rb_${hash(features.join('|'))}`,
       scope: this.scope,
       features,
       plan: generalize(plan),

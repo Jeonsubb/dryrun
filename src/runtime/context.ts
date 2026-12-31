@@ -297,7 +297,7 @@ export class RunContext {
         maxTokens: o.maxTokens,
         input: o.input,
       };
-      const hooks = { chaos: this.deps.chaos, budget: this.budget, offlineOnly: this.deps.offlineOnly };
+      const hooks = { chaos: this.deps.chaos, budget: this.budget, offlineOnly: this.deps.offlineOnly, clock: this.deps.clock };
       const record = (res: LlmResult, extra: Record<string, unknown> = {}) =>
         this.emit('llm.call', {
           agent: o.agent,
@@ -306,6 +306,7 @@ export class RunContext {
           provider: res.provider,
           model: res.model,
           offline: res.offline,
+          ...(res.recorded ? { recorded: true } : {}),
           latencyMs: res.latencyMs,
           inputTokens: res.inputTokens,
           outputTokens: res.outputTokens,

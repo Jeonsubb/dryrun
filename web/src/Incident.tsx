@@ -258,12 +258,13 @@ function Pinned({ events }: { events: Event[] }) {
 
 function ApprovalBox({ api }: { api: Api }) {
   const a = api.state.approval;
-  const [left, setLeft] = useState(0);
+  const [left, setLeft] = useState<number | null>(null);
   const [sent, setSent] = useState(false);
   useEffect(() => {
     if (!a) return;
     setSent(false);
-    const tick = () => setLeft(Math.max(0, Math.round((a.expiresAt - Date.now()) / 1000)));
+    const until = a.expiresAt;
+    const tick = () => setLeft(until === null ? null : Math.max(0, Math.round((until - Date.now()) / 1000)));
     tick();
     const t = window.setInterval(tick, 1000);
     return () => window.clearInterval(t);
@@ -290,7 +291,7 @@ function ApprovalBox({ api }: { api: Api }) {
         <button disabled={sent} onClick={() => answer(false)}>
           Reject
         </button>
-        <small>{left}s left, then it counts as a no</small>
+        <small>{left === null ? 'The clock stands still until you answer' : `${left}s left, then it counts as a no`}</small>
       </div>
     </div>
   );
@@ -327,7 +328,7 @@ function Summary({ run }: { run: Run }) {
           <dt>Work</dt>
           <dd>
             {run.agent ? `${run.agent} over MCP` : s.modelCalls > 0 ? `${s.modelCalls} model calls, ${(s.inputTokens + s.outputTokens).toLocaleString('en-US')} tokens` : 'no model calls'}
-            {s.offlineCalls > 0 ? `, ${s.offlineCalls} answered by rules` : ''}, {s.toolCalls} tool calls, {s.rehearsals} rehearsals
+            {s.offlineCalls > 0 ? `, ${s.offlineCalls} ${s.offlineCalls === 1 ? 'step' : 'steps'} answered by rules` : ''}, {s.toolCalls} tool calls, {s.rehearsals} rehearsals
           </dd>
         </div>
       )}

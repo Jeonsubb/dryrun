@@ -9,7 +9,8 @@ import { citedByName, matchEvidence, newChaos } from '../src/runtime/context.js'
 import { extractJson, parseWith } from '../src/runtime/llm/json.js';
 import { LlmRouter } from '../src/runtime/llm/router.js';
 import { LlmHttpError, type LlmProvider, type LlmRequest } from '../src/runtime/llm/types.js';
-import { MemoryJournal, SqliteJournal } from '../src/runtime/journal.js';
+import { MemoryJournal } from '../src/runtime/journal.js';
+import { SqliteJournal } from '../src/server/sqlite-journal.js';
 import { DiagnoseSchema, digestBranch } from '../src/runtime/agents.js';
 import { INJECTION_TEXT } from '../src/world/faults.js';
 import { getAlerts, logPatterns, queryMetric, recentChanges, searchLogs } from '../src/world/observe.js';
@@ -375,6 +376,10 @@ describe('structured output', () => {
     expect(ok.ok && ok.value.confidence).toBe(0.85);
     expect(ok.ok && ok.value.plans[0]!.actions[0]).toEqual({ name: 'restart_service', args: { service: 'catalog' } });
     expect(parseWith(DiagnoseSchema, '{"root_cause":"x","confidence":1,"plans":[]}').ok).toBe(false);
+    // Seen from a 9B model: the second repair as a follow-up of the first, then a whole second answer in the list.
+    const one = (name: string) => ({ rationale: name, actions: [{ name, args: {} }] });
+    const nested = parseWith(DiagnoseSchema, JSON.stringify({ root_cause: 'x', confidence: 1, plans: [{ ...one('a'), follow_up: [one('b')] }, { analysis: 'y', plans: [one('c')] }] }));
+    expect(nested.ok && nested.value.plans.map((p) => p.actions[0]!.name)).toEqual(['a', 'b', 'c']);
   });
 
   it('does not throw a good diagnosis away because a side list is malformed', () => {

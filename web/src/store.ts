@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { transport } from './transport';
 import type { Approval, EnvState, Event, Meta, Run, Runbook } from './types';
 
 export interface Mark {
@@ -143,32 +144,23 @@ function frame(s: State, f: Record<string, any>): State {
 
 const KEY = 'dryrun.session';
 
-async function send(method: string, url: string, body?: unknown): Promise<{ status: number; data: any }> {
-  const res = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-  let data: any = null;
-  try {
-    data = await res.json();
-  } catch {
-    /* empty body */
-  }
-  return { status: res.status, data };
-}
+const { send } = transport;
 
 export function useDryrun() {
   const [state, dispatch] = useReducer(reduce, initial);
-  const source = useRef<EventSource | null>(null);
+  const close = useRef<() => void>(() => {});
   const sid = useRef<string | null>(null);
   const alive = useRef(true);
 
   const connect = useCallback(async () => {
-    source.current?.close();
+    close.current();
     // A link with ?session= opens the storefront somebody else (an agent over MCP) is working in.
     const shared = new URLSearchParams(window.location.search).get('session');
     if (shared) {
       sessionStorage.setItem(KEY, shared);
       window.history.replaceState(null, '', window.location.pathname);
     }
-    let id = sessionStorage.getItem(KEY);
+    let id = transport.keepsSessions ? sessionStorage.getItem(KEY) : null;
     if (!id) {
       const res = await send('POST', '/api/sessions').catch(() => ({ status: 0, data: null }));
       if (!alive.current) return;
@@ -182,29 +174,35 @@ export function useDryrun() {
     }
     sid.current = id;
     dispatch({ type: 'session', sid: id });
-    const es = new EventSource(`/api/sessions/${id}/stream`);
-    source.current = es;
-    es.onmessage = (m) => dispatch({ type: 'frame', frame: JSON.parse(m.data) });
-    es.onerror = () => {
-      if (!alive.current || source.current !== es) return;
-      dispatch({ type: 'conn', conn: 'lost' });
-      // CLOSED means the server refused the session (it expired). Anything else reconnects by itself.
-      if (es.readyState === EventSource.CLOSED) {
-        sessionStorage.removeItem(KEY);
-        window.setTimeout(() => alive.current && void connect(), 1200);
-      }
-    };
+    const mine = transport.open(`/api/sessions/${id}/stream`, {
+      onData: (text) => dispatch({ type: 'frame', frame: JSON.parse(text) }),
+      onLost: (refused) => {
+        if (!alive.current || close.current !== mine) return;
+        dispatch({ type: 'conn', conn: 'lost' });
+        // The session has expired. A new one starts right away.
+        if (refused) {
+          sessionStorage.removeItem(KEY);
+          window.setTimeout(() => alive.current && void connect(), 300);
+        }
+      },
+    });
+    close.current = mine;
+  }, []);
+
+  const loadMeta = useCallback(async () => {
+    const r = await send('GET', '/api/meta');
+    if (r.status === 200) dispatch({ type: 'meta', meta: r.data });
   }, []);
 
   useEffect(() => {
     alive.current = true;
-    void send('GET', '/api/meta').then((r) => r.status === 200 && dispatch({ type: 'meta', meta: r.data }));
+    void loadMeta();
     void connect();
     return () => {
       alive.current = false;
-      source.current?.close();
+      close.current();
     };
-  }, [connect]);
+  }, [connect, loadMeta]);
 
   const post = useCallback(async (path: string, body?: unknown, method = 'POST') => {
     const res = await send(method, `/api/sessions/${sid.current}${path}`, body ?? {}).catch(() => ({ status: 0, data: { error: 'the server did not answer' } }));
@@ -221,7 +219,17 @@ export function useDryrun() {
 
   const dismiss = useCallback(() => dispatch({ type: 'notice', text: null }), []);
 
-  return { state, post, view, dismiss };
+  /** Connects a live model in this tab, or goes back to the recorded answers. Returns what went wrong, if anything. */
+  const useModel = useCallback(
+    async (settings: Record<string, string> | null): Promise<string | null> => {
+      const res = await send(settings ? 'POST' : 'DELETE', '/api/model', settings ?? undefined).catch(() => ({ status: 0, data: null }));
+      await loadMeta();
+      return res.status === 200 ? null : (res.data?.error ?? 'the provider did not answer');
+    },
+    [loadMeta],
+  );
+
+  return { state, post, view, dismiss, useModel };
 }
 
 export type Api = ReturnType<typeof useDryrun>;

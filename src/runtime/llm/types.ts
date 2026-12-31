@@ -42,6 +42,8 @@ export interface LlmResult {
   attempts: LlmAttempt[];
   /** True when the answer came from the offline rule-based planner, not from a model. */
   offline: boolean;
+  /** True when a model gave this answer earlier and it was played back. */
+  recorded?: boolean;
 }
 
 export interface ProviderCall {
@@ -51,12 +53,23 @@ export interface ProviderCall {
   temperature: number;
   json: boolean;
   signal: AbortSignal;
+  /** Lets simulated seconds go by. A played back answer takes its time this way. */
+  pass?: (seconds: number) => Promise<void>;
 }
 
 export interface ProviderAnswer {
   text: string;
   inputTokens: number;
   outputTokens: number;
+  /** Set when the time the call took here says nothing about the model. */
+  latencyMs?: number;
+}
+
+/** Where recorded answers come from. */
+export interface RecordingInfo {
+  model: string;
+  machine: string;
+  recordedAt: string;
 }
 
 export interface LlmProvider {
@@ -68,6 +81,10 @@ export interface LlmProvider {
   /** How many requests it works on at once. Others wait their turn here, before their timeout starts. */
   parallel?: number;
   call(req: ProviderCall): Promise<ProviderAnswer>;
+  /** Set for a provider that plays back answers a model gave earlier. */
+  recording?: RecordingInfo;
+  /** A provider that cannot answer everything says here what it can. The router skips it silently otherwise. */
+  knows?(messages: LlmMessage[]): boolean;
   listModels?(signal: AbortSignal): Promise<string[]>;
 }
 

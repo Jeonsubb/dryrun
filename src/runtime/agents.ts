@@ -67,9 +67,23 @@ const plan = z.object({
 });
 export type Plan = { rationale: string; actions: ActionCall[] };
 
+/**
+ * Small models nest: the second half of a repair ends up in a "follow_up" of the first, or a
+ * whole second answer inside the list. Wherever a list of actions stands, it is a plan.
+ */
+function unnest(value: unknown, depth = 0): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.flatMap((entry): unknown[] => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [entry];
+    const inner =
+      depth > 3 ? [] : Object.entries(entry).flatMap(([k, v]) => (k !== 'actions' && Array.isArray(v) && v.some((x) => x && typeof x === 'object') ? (unnest(v, depth + 1) as unknown[]) : []));
+    return 'actions' in entry || inner.length === 0 ? [entry, ...inner] : inner;
+  });
+}
+
 /** Keeps the plans that can be read. An answer without a single one is sent back with the reason. */
 const plans = (max: number) =>
-  z.array(z.unknown()).min(1).transform((list, ctx) => {
+  z.preprocess((v) => unnest(v), z.array(z.unknown()).min(1)).transform((list, ctx) => {
     const read = list.map((x) => plan.safeParse(x));
     const good = read.flatMap((r) => (r.success ? [r.data] : []));
     if (good.length === 0) {
@@ -118,7 +132,7 @@ export type Diagnosis = z.infer<typeof DiagnoseSchema>;
 export const RefineSchema = z.object({
   analysis: text(700),
   root_cause: softText(600),
-  plans: each(plan, 5),
+  plans: z.preprocess((v) => unnest(v), each(plan, 5)),
 });
 export type Refinement = z.infer<typeof RefineSchema>;
 
@@ -287,6 +301,7 @@ How your plans are used: every plan is rehearsed on a fork of production for eig
 - Propose 2 to 5 plans, most likely first. When the evidence does not settle it, include a plan for the second-best explanation.
 - Prefer the smallest reversible change that removes the cause. A change that hides the symptom is not a fix (a restart hides a leak).
 - A plan is 1 to 5 actions that are applied together. Use several actions only when all of them are needed.
+- Two unrelated things can be broken at the same time. When the findings point at two causes, one of your plans repairs both. There are no follow-up steps: whatever a plan needs is in its "actions".
 - Use exact names and values from the data: service names, flag names, config keys and the value they had before, message ids, replica counts.
 - When nothing in the catalog can restore the service (for example an outside provider is down), propose a stopgap that keeps accepting orders. A human will have to follow up.
 - Never propose an action that deletes customer data.
@@ -303,13 +318,13 @@ const refineSystem = () => `You are the incident commander of Dryrun, an on-call
 
 None of the candidate plans fixed the incident in rehearsal. You get the rehearsal results. Read them as evidence:
 - "relapses": the plan helps and then the problem comes back, so it only masks the cause.
-- "improves": part of the problem is gone. Something else is still wrong.
+- "improves": part of the problem is gone. Something else is still wrong. Propose one plan with these same actions and the repair for the rest.
 - "no_effect": the hypothesis behind the plan is probably wrong.
 - "invalid": the action could not be applied as written. Read the error.
 - "failed_in_production": it worked on a copy and not in production. Never propose it again. Another action against the same cause can still work.
 - "unsafe": the plan destroys data. Never propose it again.
 
-Propose up to 4 new plans that have not been rehearsed. Return an empty list when you think nothing in the catalog can fix this and a human is needed.
+Propose up to 4 new plans that have not been rehearsed. A plan is 1 to 5 actions that are applied together, there are no follow-up steps. Return an empty list when you think nothing in the catalog can fix this and a human is needed.
 
 Actions you can use:
 ${actionCatalogText()}

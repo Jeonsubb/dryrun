@@ -75,7 +75,7 @@ function lastAlertAt(w: World, from: number): number | null {
   return at - from;
 }
 
-const { ready, notes } = offline ? { ready: [], notes: [] as string[] } : await resolveProviders(providersFromEnv());
+const { ready, notes } = offline ? { ready: [], notes: [] as string[] } : await resolveProviders(providersFromEnv(process.env));
 for (const n of notes) console.log(`[models] ${n}`);
 if (!offline && ready.length === 0) {
   console.error('No model provider is configured. Set a key (see .env.example) or pass --offline.');
@@ -103,7 +103,7 @@ async function trial(system: System, s: Scenario, seed: number): Promise<Trial> 
       rootCause = out.rootCause;
       inEffect = out.inEffect;
     } else {
-      const out = await runBaseline(new RunContext(runId, { ...deps, limits: { maxCalls: 40, maxTokens: 400_000 } }), 2);
+      const out = await runBaseline(new RunContext(runId, { ...deps, limits: { maxCalls: 40, maxTokens: 400_000 } }), 3);
       status = out.recovered ? 'resolved' : 'gave up';
       rootCause = out.rootCause;
       inEffect = out.applied;

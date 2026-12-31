@@ -155,7 +155,14 @@ function readInput<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, args: unknown
   return p.data;
 }
 
-const decodeHeader = (v: string) => (v.startsWith('=?base64?') && v.endsWith('?=') ? Buffer.from(v.slice(9, -2), 'base64').toString('utf8') : v);
+function decodeHeader(v: string): string {
+  if (!v.startsWith('=?base64?') || !v.endsWith('?=')) return v;
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(v.slice(9, -2)), (c) => c.charCodeAt(0)));
+  } catch {
+    return v;
+  }
+}
 
 export function mountMcp(app: Hono, sessions: SessionManager, o: McpOptions): void {
   // Below the 30 seconds after which many clients give up on a call.

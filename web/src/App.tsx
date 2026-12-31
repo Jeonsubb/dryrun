@@ -1,15 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { About } from './About';
 import { Controls } from './Controls';
 import { Incident } from './Incident';
+import { ModelDialog } from './ModelDialog';
 import { useDryrun } from './store';
 import { Storefront } from './Storefront';
 
 export function App() {
   const api = useDryrun();
-  const { state, dismiss } = api;
+  const { state, dismiss, post } = api;
   const models = state.meta?.providers ?? [];
+  const recording = state.meta?.recording;
   const [about, setAbout] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+
+  // A link like ?play=mask starts that situation as soon as the storefront is there.
+  const wanted = useRef(new URLSearchParams(window.location.search).get('play'));
+  useEffect(() => {
+    if (!wanted.current || state.conn !== 'live') return;
+    void post('/scenario', { id: wanted.current });
+    wanted.current = null;
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [state.conn, post]);
 
   useEffect(() => {
     if (!state.notice) return;
@@ -25,16 +37,29 @@ export function App() {
           <span>On-call agents that try every fix on a copy of production before they touch production.</span>
         </div>
         <div className="top-right">
-          <span className="model" title={models.map((m) => `${m.provider}: ${m.fast} / ${m.smart}`).join('\n')}>
+          <span
+            className="model"
+            title={recording ? `Answers this model gave on ${recording.machine}, ${recording.recordedAt}. Everything else on this page happens live.` : models.map((m) => `${m.provider}: ${m.fast} / ${m.smart}`).join('\n')}
+          >
             {state.meta === null
               ? ''
-              : state.meta.offlineOnly
-                ? 'No model connected: rule planner answers'
-                : `Model: ${models[0]!.smart}${models.length > 1 ? ` + ${models.length - 1} fallback` : ''}`}
+              : recording
+                ? `Model: ${recording.model}, recorded`
+                : state.meta.offlineOnly
+                  ? 'No model connected: rule planner answers'
+                  : `Model: ${models[0]!.smart}${models.length > 1 ? ` + ${models.length - 1} fallback` : ''}, live`}
           </span>
+          {state.meta?.inBrowser && (
+            <button className="link" onClick={() => setConnecting(true)}>
+              {recording ? 'Connect a live model' : 'Change model'}
+            </button>
+          )}
           <button className="link" onClick={() => setAbout(true)}>
             How it works
           </button>
+          <a href="https://github.com/Jeonsubb/dryrun" target="_blank" rel="noreferrer">
+            Code
+          </a>
         </div>
       </header>
 
@@ -58,7 +83,8 @@ export function App() {
           <Incident api={api} onAbout={() => setAbout(true)} />
         </main>
       </div>
-      {about && <About onClose={() => setAbout(false)} />}
+      {about && <About meta={state.meta} onClose={() => setAbout(false)} />}
+      {connecting && <ModelDialog api={api} onClose={() => setConnecting(false)} />}
     </>
   );
 }

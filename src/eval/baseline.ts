@@ -5,7 +5,7 @@
  *
  * It gets every advantage that does not involve a fork: it sees the output of
  * all prefetch tools at once, it is told what its previous plan did, and it has
- * as many attempts as Dryrun.
+ * as many attempts as Dryrun can have at most.
  */
 import { z } from 'zod';
 import { ActionError, actionCatalogText, applyAction, describeAction, type ActionCall } from '../world/actions.js';

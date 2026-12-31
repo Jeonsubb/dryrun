@@ -2,14 +2,20 @@
  * Demo sessions. Every visitor gets a private copy of the simulated storefront,
  * its own chaos switches, autonomy mode and runbook memory. Nothing a visitor
  * breaks is visible to anybody else.
+ *
+ * A session has one clock, and it moves in `tick`. Everything the agents wait for
+ * waits for a tick. So a situation that is played again goes the same way, to the
+ * second, as long as the models give the same answers. The recorded demo relies on it.
+ *
+ * Nothing here needs Node. The same file runs in a browser (web/src/host.ts).
  */
-import { randomUUID } from 'node:crypto';
 import { RunCancelled, RunContext, newChaos, type ApprovalBroker, type ApprovalRequest, type ChaosState, type Clock, type RunDeps } from '../runtime/context.js';
 import type { JournalEvent, JournalStore, RunbookRecord } from '../runtime/journal.js';
 import type { LlmRouter } from '../runtime/llm/router.js';
 import { RunbookMemory } from '../runtime/memory.js';
 import { runStats, superviseRun, type RunOutcome, type RunStats } from '../runtime/orchestrator.js';
 import type { Mode } from '../runtime/policy.js';
+import { every } from '../runtime/timers.js';
 import { describeAction, type ActionCall } from '../world/actions.js';
 import { FAULT_BY_ID, injectFault, setLogInjection } from '../world/faults.js';
 import { OutsideIncident } from './outside.js';
@@ -31,6 +37,9 @@ const HISTORY_POINTS = 150;
 const WARMUP_S = 900;
 /** Virtual seconds between two state frames (and two chart points). */
 const STRIDE = 2;
+/** The situations under "Start here" always begin in the same store. */
+const SCENARIO_SEED = 11;
+const DEFAULT_SPEED = 4;
 
 export interface Limits {
   maxSessions: number;
@@ -61,7 +70,8 @@ export interface PendingApproval {
   reasons: string[];
   tier: number;
   verdict: string;
-  expiresAt: number;
+  /** Wall-clock milliseconds. Null when the clock stands still until somebody answers. */
+  expiresAt: number | null;
 }
 
 export type Frame =
@@ -135,10 +145,6 @@ export const SCENARIOS: { id: string; title: string; blurb: string; faults: stri
   },
 ];
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
 interface ActiveRun {
   id: string;
   signal: { cancelled: boolean };
@@ -146,13 +152,13 @@ interface ActiveRun {
 }
 
 export class Session {
-  readonly id = randomUUID();
+  readonly id = crypto.randomUUID();
   readonly createdAt = Date.now();
   lastSeenAt = Date.now();
   world: World;
   mode: Mode = 'supervised';
   chaos: ChaosState = newChaos();
-  speed = 4;
+  speed = DEFAULT_SPEED;
   autoRespond = true;
   /** Set after a run ends without resolving, so that the same incident is not picked up in a loop. */
   hold = false;
@@ -161,7 +167,9 @@ export class Session {
   active: ActiveRun | null = null;
   private outsideIncident: OutsideIncident | null = null;
   pending: (PendingApproval & { settle: (a: { approved: boolean; by: string }) => void }) | null = null;
-  private timer: NodeJS.Timeout | null = null;
+  private stopTimer: () => void = () => {};
+  /** Agents that wait for a point in simulated time, in the order in which they started to wait. */
+  private waiting: { until: number; go: () => void }[] = [];
   private seed: number;
   private closed = false;
   private readonly memory: RunbookMemory;
@@ -170,6 +178,8 @@ export class Session {
     private readonly journal: JournalStore,
     private readonly router: LlmRouter,
     private readonly limits: Limits,
+    /** `manual`: nobody calls `tick` but the owner of the session. */
+    private readonly opts: { manual?: boolean } = {},
   ) {
     this.seed = 1 + Math.floor(Math.random() * 1e6);
     this.world = createWorld(this.seed, WARMUP_S);
@@ -180,19 +190,29 @@ export class Session {
   // --- time -----------------------------------------------------------------
 
   private schedule(): void {
-    if (this.timer) clearInterval(this.timer);
-    if (this.closed) return;
-    this.timer = setInterval(() => this.tick(), Math.round(1000 / this.speed));
-    this.timer.unref();
+    this.stopTimer();
+    if (this.closed || this.opts.manual) return;
+    this.stopTimer = every(Math.round(1000 / this.speed), () => this.tick());
   }
 
-  private tick(): void {
+  /**
+   * A recording only fits what happened when it was made. So when recorded answers are
+   * played back, the clock stands still while somebody thinks about an approval.
+   */
+  get paused(): boolean {
+    return this.pending !== null && this.pending.expiresAt === null;
+  }
+
+  /** One simulated second. */
+  tick(): void {
     try {
+      if (this.paused) return;
       advance(this.world, 1);
+      this.wake((w) => w.until <= this.world.t);
       const paging = pagingAlerts(this.world);
       if (paging.length === 0) this.hold = false;
       if (this.autoRespond && !this.active && !this.hold && paging.length > 0 && this.listeners.size > 0) this.startRun();
-      if (this.pending && Date.now() > this.pending.expiresAt) this.answer(this.pending.id, false, 'nobody (approval timed out)');
+      if (this.pending?.expiresAt && Date.now() > this.pending.expiresAt) this.answer(this.pending.id, false, 'nobody (approval timed out)');
       if (this.world.t % STRIDE === 0) this.broadcast({ kind: 'state', state: this.stateFrame() });
     } catch (e) {
       console.error(`[session ${this.id}] tick failed`, e);
@@ -204,18 +224,28 @@ export class Session {
     this.schedule();
   }
 
+  private wait(seconds: number): Promise<void> {
+    return new Promise((go) => this.waiting.push({ until: this.world.t + Math.max(1, Math.ceil(seconds)), go }));
+  }
+
+  private wake(due: (w: { until: number }) => boolean): void {
+    const now = this.waiting.filter(due);
+    if (now.length === 0) return;
+    this.waiting = this.waiting.filter((w) => !due(w));
+    for (const w of now) w.go();
+  }
+
   private clock(signal: { cancelled: boolean }): Clock {
+    const pass = async (seconds: number) => {
+      if (signal.cancelled) throw new RunCancelled();
+      await this.wait(seconds);
+      if (signal.cancelled) throw new RunCancelled();
+    };
     return {
       now: () => this.world.t,
-      pass: async (seconds) => {
-        const target = this.world.t + seconds;
-        while (this.world.t < target) {
-          if (signal.cancelled) throw new RunCancelled();
-          await sleep(Math.max(40, Math.round(1000 / this.speed)));
-        }
-      },
+      pass,
       charge: async () => {},
-      delay: (ms) => sleep(ms),
+      delay: (ms) => pass((ms * DEFAULT_SPEED) / 1000),
     };
   }
 
@@ -251,6 +281,7 @@ export class Session {
       chaos: { ...this.chaos, logInjection: w.logInjection !== null, modelGap: w.modelGap.state },
       run: this.active ? { id: this.active.id, status: this.active.summary.status } : null,
       hold: this.hold,
+      paused: this.paused,
     };
   }
 
@@ -273,7 +304,7 @@ export class Session {
         history,
         state: this.stateFrame(),
         runs: this.runs,
-        events: latest ? this.journal.read(latest.id).filter(visible).map(slim) : [],
+        events: latest ? this.trail(latest.id) : [],
         approval: this.pendingView(),
         runbooks: this.runbooks(),
       },
@@ -284,6 +315,11 @@ export class Session {
     if (!this.pending) return null;
     const { settle: _settle, ...view } = this.pending;
     return view;
+  }
+
+  /** What a run wrote down, without the bookkeeping. */
+  trail(runId: string): JournalEvent[] {
+    return this.journal.read(runId).filter(visible);
   }
 
   runbooks(): unknown[] {
@@ -346,7 +382,7 @@ export class Session {
   playScenario(id: string): boolean {
     const s = SCENARIOS.find((x) => x.id === id);
     if (!s) return false;
-    this.reset();
+    this.reset(SCENARIO_SEED);
     for (const k of s.chaos) this.setChaos(k);
     for (const f of s.faults) this.inject(f);
     return true;
@@ -357,24 +393,25 @@ export class Session {
     this.hold = false;
   }
 
-  reset(): void {
+  reset(seed = (this.seed += 1)): void {
     this.cancelRun();
-    this.seed += 1;
-    this.world = createWorld(this.seed, WARMUP_S);
+    this.world = createWorld(seed, WARMUP_S);
     this.chaos = newChaos();
     this.hold = false;
     this.broadcast(this.initFrame());
   }
 
   private cancelRun(): void {
-    if (this.active) this.active.signal.cancelled = true;
-    if (this.active && this.outsideIncident && !this.outsideIncident.over) {
-      // Nobody is running this incident in the background, so nothing else would close it.
-      this.outsideIncident.over = true;
-      this.active.summary.status = 'cancelled';
-      this.closeRun(this.active);
+    const run = this.active;
+    if (run) {
+      run.signal.cancelled = true;
+      run.summary.status = 'cancelled';
+      if (this.outsideIncident) this.outsideIncident.over = true;
+      // A model call may still be out. The next incident does not wait for it.
+      this.closeRun(run);
     }
     if (this.pending) this.answer(this.pending.id, false, 'nobody (run cancelled)');
+    this.wake(() => true);
   }
 
   answer(approvalId: string, approved: boolean, by: string): boolean {
@@ -390,9 +427,11 @@ export class Session {
     return {
       request: (req: ApprovalRequest) =>
         new Promise((settle) => {
-          this.pending = { ...req, expiresAt: Date.now() + this.limits.approvalTimeoutMs, settle };
+          const waits = this.router.recording !== null && !this.active?.summary.agent;
+          this.pending = { ...req, expiresAt: waits ? null : Date.now() + this.limits.approvalTimeoutMs, settle };
           if (this.active) this.setStatus(this.active, 'waiting_approval');
           this.broadcast({ kind: 'approval', approval: this.pendingView() });
+          if (waits) this.broadcast({ kind: 'state', state: this.stateFrame() });
         }),
     };
   }
@@ -434,13 +473,14 @@ export class Session {
       .then((outcome) => {
         summary.outcome = outcome;
         summary.status = outcome.status;
-        if (outcome.status !== 'resolved') this.hold = true;
+        if (outcome.status !== 'resolved' && this.active === run) this.hold = true;
       })
       .catch((e: unknown) => {
         summary.status = e instanceof RunCancelled ? 'cancelled' : 'failed';
+        if (e instanceof RunCancelled) return;
         summary.error = e instanceof Error ? e.message : String(e);
-        this.hold = true;
-        if (!(e instanceof RunCancelled)) console.error(`[run ${id}] failed`, e);
+        if (this.active === run) this.hold = true;
+        console.error(`[run ${id}] failed`, e);
       })
       .finally(() => this.closeRun(run));
     return summary;
@@ -453,7 +493,7 @@ export class Session {
       this.broadcast({ kind: 'notice', text: `This session has used its ${this.limits.maxRunsPerSession} runs. Reload the page to start a new session.` });
       return null;
     }
-    const id = `inc_${randomUUID().slice(0, 8)}`;
+    const id = `inc_${crypto.randomUUID().slice(0, 8)}`;
     const signal = { cancelled: false };
     const summary: RunSummary = { id, status: 'running', startedAt: Date.now(), startedAtT: this.world.t, outcome: null, stats: null, error: null };
     const run: ActiveRun = { id, signal, summary };
@@ -487,7 +527,7 @@ export class Session {
       onEvent: (ev) => {
         if (ev.type === 'runtime') this.setStatus(run, (ev.data as { kind: string }).kind === 'crashed' ? 'crashed' : 'running');
         if (ev.type === 'approval' && (ev.data as { state: string }).state !== 'requested' && run.summary.status === 'waiting_approval') this.setStatus(run, 'running');
-        if (visible(ev)) this.broadcast({ kind: 'event', ev: slim(ev) });
+        if (visible(ev)) this.broadcast({ kind: 'event', ev });
       },
     };
   }
@@ -495,7 +535,7 @@ export class Session {
   close(): void {
     this.closed = true;
     this.cancelRun();
-    if (this.timer) clearInterval(this.timer);
+    this.stopTimer();
     this.listeners.clear();
   }
 }
@@ -505,21 +545,16 @@ function visible(ev: JournalEvent): boolean {
   return ev.type !== 'step.start' && ev.type !== 'step.done';
 }
 
-function slim(ev: JournalEvent): JournalEvent {
-  return ev;
-}
-
 export class SessionManager {
   private readonly sessions = new Map<string, Session>();
-  private readonly sweeper: NodeJS.Timeout;
+  private readonly stopSweeper: () => void;
 
   constructor(
     private readonly journal: JournalStore,
     private readonly router: LlmRouter,
     readonly limits: Limits,
   ) {
-    this.sweeper = setInterval(() => this.sweep(), 30_000);
-    this.sweeper.unref();
+    this.stopSweeper = every(30_000, () => this.sweep());
   }
 
   get size(): number {
@@ -552,7 +587,7 @@ export class SessionManager {
   }
 
   closeAll(): void {
-    clearInterval(this.sweeper);
+    this.stopSweeper();
     for (const s of this.sessions.values()) s.close();
     this.sessions.clear();
   }

@@ -186,7 +186,9 @@ export function anthropic(opts: {
 }): LlmProvider {
   const f = opts.fetchImpl ?? fetch;
   const baseUrl = opts.baseUrl ?? 'https://api.anthropic.com/v1';
-  const headers = { 'content-type': 'application/json', 'x-api-key': opts.apiKey, 'anthropic-version': '2023-06-01' };
+  const headers: Record<string, string> = { 'content-type': 'application/json', 'x-api-key': opts.apiKey, 'anthropic-version': '2023-06-01' };
+  // Asked for by the API when a page calls it. Here that is somebody using their own key in their own tab.
+  if ('WorkerGlobalScope' in globalThis) headers['anthropic-dangerous-direct-browser-access'] = 'true';
   return {
     id: 'anthropic',
     models: opts.models,
@@ -246,7 +248,7 @@ export interface ProviderSetup {
 }
 
 /** Builds the provider chain from environment variables. No key, no provider. */
-export function providersFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderSetup[] {
+export function providersFromEnv(env: Record<string, string | undefined>): ProviderSetup[] {
   const out: ProviderSetup[] = [];
   if (env.LLM_BASE_URL && env.LLM_MODEL) {
     const models = { fast: env.LLM_MODEL_FAST ?? env.LLM_MODEL, smart: env.LLM_MODEL_SMART ?? env.LLM_MODEL };

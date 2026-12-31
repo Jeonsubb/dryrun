@@ -6,7 +6,7 @@
  * provider, optional hedged request for slow calls, and finally the offline
  * rule-based planner. Every attempt is reported so that it lands in the journal.
  */
-import { LlmHttpError, type LlmAttempt, type LlmProvider, type LlmRequest, type LlmResult, type OfflinePlanner } from './types.js';
+import { LlmHttpError, type LlmAttempt, type LlmProvider, type LlmRequest, type LlmResult, type OfflinePlanner, type RecordingInfo } from './types.js';
 
 export interface ChaosCounters {
   /** Next N calls to the first provider get an injected 429. */
@@ -28,6 +28,8 @@ export interface CallHooks {
   budget?: RunBudget;
   /** Skip the providers and answer with the offline planner. */
   offlineOnly?: boolean;
+  /** The clock of the run. A recorded answer takes its time on it. */
+  clock?: { pass(seconds: number): Promise<void> };
 }
 
 export interface RouterOptions {
@@ -64,11 +66,13 @@ export class LlmRouter {
   private readonly now: () => number;
   private readonly random: () => number;
   private readonly timeoutMs: { fast: number; smart: number };
+  private chain: LlmProvider[];
   private day = '';
   private tokensToday = 0;
   readonly stats = { calls: 0, offlineCalls: 0, failovers: 0, retries: 0, hedges: 0, inputTokens: 0, outputTokens: 0 };
 
   constructor(private readonly opts: RouterOptions) {
+    this.chain = opts.providers;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.now = opts.now ?? Date.now;
     this.random = opts.random ?? Math.random;
@@ -76,12 +80,24 @@ export class LlmRouter {
   }
 
   get providers(): LlmProvider[] {
-    return this.opts.providers;
+    return this.chain;
+  }
+
+  /** Swaps the providers while the server is running. What was learned about the old ones is forgotten. */
+  use(providers: LlmProvider[]): void {
+    this.chain = providers;
+    this.breakers.clear();
+    this.buckets.clear();
+  }
+
+  /** The recording that answers, when no live model is connected. */
+  get recording(): RecordingInfo | null {
+    return this.chain.length > 0 && this.chain.every((p) => p.recording) ? this.chain[0]!.recording! : null;
   }
 
   /** What the UI shows as the active model setup. */
   describe(): { provider: string; fast: string; smart: string; circuit: 'closed' | 'open' }[] {
-    return this.opts.providers.map((p) => ({
+    return this.chain.map((p) => ({
       provider: p.id,
       fast: p.models.fast,
       smart: p.models.smart,
@@ -193,17 +209,18 @@ export class LlmRouter {
         temperature: req.temperature ?? 0.2,
         json: true,
         signal: ctl.signal,
+        pass: hooks.clock && ((seconds) => hooks.clock!.pass(seconds)),
       });
       record(true, 200, null, false);
       this.recordSuccess(p.id);
-      return { ...ans, model, latencyMs: this.now() - started };
+      return { ...ans, model, latencyMs: ans.latencyMs ?? this.now() - started };
     } catch (e) {
       const cancelled = meta.outer?.aborted === true;
       const timedOut = ctl.signal.aborted && !cancelled;
       const status = e instanceof LlmHttpError ? e.status : null;
       const msg = cancelled ? 'cancelled (the other request answered first)' : timedOut ? `timeout after ${this.timeoutMs[req.tier]}ms` : String((e as Error).message ?? e);
       record(false, status, msg.slice(0, 240), false);
-      if (!cancelled) this.recordFailure(p.id, status === 401 || status === 403 || status === 404);
+      if (!cancelled && !p.recording) this.recordFailure(p.id, status === 401 || status === 403 || status === 404);
       if (e instanceof LlmHttpError) throw e;
       throw new LlmHttpError(msg, status);
     } finally {
@@ -217,7 +234,8 @@ export class LlmRouter {
     const attempts: LlmAttempt[] = [];
     const started = this.now();
     const b = hooks.budget;
-    if (hooks.offlineOnly || this.opts.providers.length === 0) return this.answerOffline(req, attempts);
+    const chain = this.chain.filter((p) => !p.knows || p.knows(req.messages));
+    if (hooks.offlineOnly || chain.length === 0) return this.answerOffline(req, attempts);
     if (b && (b.calls >= b.maxCalls || b.tokens >= b.maxTokens)) {
       const a: LlmAttempt = { provider: 'budget', model: '-', ok: false, status: null, error: `run budget reached (${b.calls} calls, ${b.tokens} tokens)`, latencyMs: 0, injected: false, waitedMs: 0, hedge: false };
       attempts.push(a);
@@ -231,7 +249,6 @@ export class LlmRouter {
       return this.answerOffline(req, attempts);
     }
 
-    const chain = this.opts.providers;
     for (let i = 0; i < chain.length; i++) {
       const p = chain[i]!;
       if (this.breakerOpen(p.id)) {
@@ -266,7 +283,7 @@ export class LlmRouter {
           this.stats.calls += 1;
           this.stats.inputTokens += ans.inputTokens;
           this.stats.outputTokens += ans.outputTokens;
-          this.tokensToday += ans.inputTokens + ans.outputTokens;
+          if (!p.recording) this.tokensToday += ans.inputTokens + ans.outputTokens;
           if (b) {
             b.calls += 1;
             b.tokens += ans.inputTokens + ans.outputTokens;
@@ -277,9 +294,10 @@ export class LlmRouter {
             model: ans.model,
             inputTokens: ans.inputTokens,
             outputTokens: ans.outputTokens,
-            latencyMs: this.now() - started,
+            latencyMs: p.recording ? ans.latencyMs : this.now() - started,
             attempts,
             offline: false,
+            ...(p.recording ? { recorded: true } : {}),
           };
         } catch (e) {
           const err = e as LlmHttpError;

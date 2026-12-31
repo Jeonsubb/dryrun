@@ -34,6 +34,8 @@ export interface EnvState {
   chaos: Record<string, unknown> & { logInjection: boolean; modelGap: string; crash: string | null };
   run: { id: string; status: string } | null;
   hold: boolean;
+  /** The clock stands still until an approval is answered. */
+  paused: boolean;
 }
 
 export interface Outcome {
@@ -70,7 +72,7 @@ export interface Approval {
   reasons: string[];
   tier: number;
   verdict: string;
-  expiresAt: number;
+  expiresAt: number | null;
 }
 
 export interface Runbook {
@@ -85,6 +87,10 @@ export interface Runbook {
 export interface Meta {
   providers: { provider: string; fast: string; smart: string; circuit: string }[];
   offlineOnly: boolean;
+  /** Set while recorded answers are played back and no live model is connected. */
+  recording: { model: string; machine: string; recordedAt: string } | null;
+  /** Dryrun runs in this tab. There is no server. */
+  inBrowser?: boolean;
   faults: { id: string; title: string; blurb: string; group: string }[];
   chaos: { id: string; title: string; blurb: string }[];
   scenarios: { id: string; title: string; blurb: string }[];

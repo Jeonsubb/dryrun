@@ -17,6 +17,7 @@
     "test": "vitest run",
     "eval": "tsx src/eval/run.ts",
     "eval:fidelity": "tsx src/eval/fidelity.ts",
+    "record": "tsx src/eval/record.ts",
     "live": "tsc -p tsconfig.json && node dist/live/run.js"
   },
   "dependencies": {

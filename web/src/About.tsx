@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { Meta } from './types';
 
 const STEPS: [string, string][] = [
   ['Read', 'Triage reads the alerts and sends up to five specialists: logs, metrics, changes, datastores, dependencies. Each has its own tools and has to cite the evidence it saw. Made-up evidence is dropped.'],
@@ -9,7 +10,8 @@ const STEPS: [string, string][] = [
   ['Remember', 'A fix that held becomes a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.'],
 ];
 
-export function About({ onClose }: { onClose: () => void }) {
+export function About({ meta, onClose }: { meta: Meta | null; onClose: () => void }) {
+  const recording = meta?.recording;
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -33,6 +35,19 @@ export function About({ onClose }: { onClose: () => void }) {
           ))}
         </ol>
         <h2>What is real and what is not</h2>
+        {meta?.inBrowser && (
+          <p>
+            This page has no server behind it. The program from the repository runs in this tab, with the same code that runs in Node: storefront, agents, rehearsals, policy and journal. Nothing you do
+            here is sent anywhere.
+          </p>
+        )}
+        {recording && (
+          <p>
+            The answers of the model are recorded. {recording.model}, a small open model, gave them on {recording.machine} when it was shown exactly these prompts. Only the answers are recorded, and
+            they are played back faster than they came. Tools, rehearsals, policy, changes and checks run now, in front of you. For what you break yourself there is no recording: a rule planner fills
+            in, or a model you connect.
+          </p>
+        )}
         <p>
           The agents, the tool layer, the journal, the rehearsal engine and the policy are the real thing. The storefront is a simulator: a small model of five services, a database, a queue and two
           payment providers, written for this demo because it can be copied in a millisecond and broken by strangers. A real system needs a staging copy, a database branch or replayed traffic in its
@@ -43,7 +58,16 @@ export function About({ onClose }: { onClose: () => void }) {
         </p>
         <h2>Try it with your own agent</h2>
         <p>
-          Point any MCP client at <code>{window.location.origin}/mcp</code>. Your agent gets its own broken storefront, the same read tools, the rehearsal and the policy gate. It can propose anything. It
+          {meta?.inBrowser ? (
+            <>
+              Start Dryrun as a server (<code>npm start</code>) and point any MCP client at <code>http://localhost:8787/mcp</code>.
+            </>
+          ) : (
+            <>
+              Point any MCP client at <code>{window.location.origin}/mcp</code>.
+            </>
+          )}{' '}
+          Your agent gets its own broken storefront, the same read tools, the rehearsal and the policy gate. It can propose anything. It
           cannot skip the rehearsal, and it cannot approve its own risky plans: those wait for you in the console link it gets.
         </p>
         <button className="primary" onClick={() => ref.current?.close()}>

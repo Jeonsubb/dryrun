@@ -55,7 +55,7 @@ a { color: var(--blue); }
 .brand span { color: #c8d0d5; }
 .top-right { display: flex; gap: 1.25rem; align-items: baseline; font-size: 0.87rem; }
 .top .model { color: #c8d0d5; }
-.top button.link { color: #fff; white-space: nowrap; }
+.top button.link, .top a { color: #fff; white-space: nowrap; text-underline-offset: 2px; }
 .banner { padding: 0.55rem 1.5rem; background: #e7ecef; border-bottom: 1px solid var(--line); }
 .banner.warn { background: var(--ask-bg); }
 
@@ -263,3 +263,13 @@ main { padding: 1.25rem 1.5rem 3rem; min-width: 0; }
   .about li { grid-template-columns: minmax(0, 1fr); }
   .about > div { padding: 1.1rem 1.1rem 1.3rem; }
 }
+
+/* connecting a model */
+.model-dialog { max-width: 34rem; }
+.model-dialog form { display: flex; flex-direction: column; gap: 0.8rem; }
+.model-dialog label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.87rem; font-weight: 500; }
+.model-dialog input, .model-dialog select { font: inherit; font-size: 1rem; color: inherit; background: var(--sheet); border: 1px solid var(--line-strong); border-radius: 3px; padding: 0.4rem 0.6rem; width: 100%; }
+.model-dialog input:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.model-dialog .hint { min-height: 0; margin: 0; color: var(--soft); font-size: 0.87rem; }
+.model-dialog .problem { background: var(--bad-bg); color: var(--bad); padding: 0.5rem 0.7rem; border-radius: 3px; overflow-wrap: anywhere; }
+.model-dialog .row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.2rem; }

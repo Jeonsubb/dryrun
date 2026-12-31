@@ -117,6 +117,8 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
   /** The same, in words, for the commander's next prompt. */
   const history: string[] = [];
   let attempts = 0;
+  /** What earlier attempts already repaired, when more than one thing was broken. */
+  const repaired: string[] = [];
 
   const doRehearse = async (key: string, plans: ActionCall[][], compare = false): Promise<RehearsalReport> => {
     const report = await ctx.step(`rehearse:${key}`, () => rehearse(ctx.world, plans, { ...REHEARSAL, exclude: failedInProduction, compare }));
@@ -247,7 +249,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
     phase('memory', 'memory', 'No runbook matches these symptoms. Running the full investigation.', { features: detect.features.length });
   }
 
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS + Math.min(1, repaired.length); attempt++) {
     attempts = attempt;
     let report: RehearsalReport;
 
@@ -324,7 +326,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
     if (partial) offers.push(partial);
     if (offers.length === 0) {
       phase(`pick:${attempt}`, 'gate', 'Nothing that was rehearsed helps. Handing over to a human.', { rehearsals: report.rehearsals });
-      return finish('escalated', 'no plan fixed or improved the incident in rehearsal');
+      return finish('escalated', repaired.length > 0 ? 'a partial mitigation is in place; nothing that was rehearsed repairs the rest' : 'no plan fixed or improved the incident in rehearsal');
     }
 
     // --- Policy gate and approval ----------------------------------------------------
@@ -448,6 +450,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
         actualS: verify.afterS,
         predictedS: approved.timeToRecoverS,
       });
+      if (repaired.length > 0) rootCause = `Two things were broken. ${[...repaired, rootCause].map((c) => `${c.replace(/[.\s]+$/, '')}.`).join(' ')}`;
       if (match && source === 'runbook') await ctx.step('memory.win', () => memory.recordUse(match.id, true));
       if (!approved.containment) {
         const saved = await ctx.step('runbook.save', () => memory.save(detect.features, inEffect, rootCause));
@@ -459,8 +462,13 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
     }
 
     if (!full) {
-      phase(`verify:${attempt}`, 'verify', `Mitigation applied. Still firing: ${alertNames(verify.alerts)}`, { recovered: false, alerts: verify.alerts });
-      return finish('escalated', 'a partial mitigation is in place, but the incident is not resolved');
+      phase(`verify:${attempt}`, 'verify', `Part of it is repaired. Still firing: ${alertNames(verify.alerts)}`, { recovered: false, alerts: verify.alerts });
+      if (repaired.length > 0) return finish('escalated', 'a partial mitigation is in place, but the incident is not resolved');
+      // The loudest of two faults hides the other one. With it out of the way, look again.
+      repaired.push(rootCause);
+      history.push(`${approved.label}, against this cause: ${rootCause.replace(/[.\s]+$/, '')}. It helped and stays in effect. ${alertNames(verify.alerts)} kept firing, so something else is broken too.`);
+      picked = null;
+      continue;
     }
 
     // --- Production did not follow the rehearsal: decide by rehearsal whether to undo ---
