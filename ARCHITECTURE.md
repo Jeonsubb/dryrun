@@ -30,6 +30,7 @@ flowchart TD
   P -- loses orders, does not help --> N[Refuse]
   Y --> V{Production does what<br/>the rehearsal showed?}
   V -- yes --> K[Save runbook, write review]
+  V -- partly --> L[Keep it, look for the rest] --> T
   V -- no --> U[Undo, tell the commander] --> T
 ```
 
@@ -44,6 +45,8 @@ Eight roles, two model tiers. Triage, the five specialists and the scribe use th
 - **Arithmetic is done by code.** Whether a deploy came before or after the first failure decides a diagnosis, and small models get that subtraction wrong. So the tools say it in words: `40 s before the trouble began`. The start of the trouble is the first second an objective was missed, not the moment the alert fired. Metrics always reach back to before it. A 9B model on a laptop took eight minutes to ask for "the last 300 seconds", all of them were trouble by then, and it concluded that the failures were older than the release that caused them.
 - **Answers are typed.** Each role has a zod schema. An answer that does not parse is sent back once with the reason. If it fails again, that step falls back to the rule planner.
 - **When nothing fixes the incident**, the commander gets the rehearsal results as evidence ("restart: healthy for 45s, then broken again") and proposes again, at most twice.
+- **When a plan repairs only a part**, a person is asked, the plan is applied and stays, and the investigation starts over with what is left. Two faults at once look like one: the louder one hides the other. With it out of the way, the second one is easy to see.
+- **Odd shapes are read, odd content is not.** Small models put the second half of a repair into a `follow_up` nobody asked for. Every list of actions in an answer counts as a plan, wherever it stands. An action that is not in the catalog never gets further than that.
 
 ## Rehearsal
 
@@ -126,7 +129,31 @@ The first is a list of patterns and the weakest. The design does not depend on i
 | Runtime dies right after a change | Idempotency key, no second change | `incidents`: does not apply an action twice |
 | The rehearsal was wrong | Noticed, undone, another plan | `incidents`: when the rehearsal is wrong |
 | Nothing in the catalog helps | Best partial fix is offered to a person, then escalation | `incidents`: when nothing in the catalog is enough |
+| A plan repairs one of two faults | It stays, and the investigation starts over | `incidents`: two faults, one of them louder |
 | Nobody answers an approval | Counts as a no after 180 seconds | `sessions.ts` |
+
+## One program, two homes
+
+[`src/server/app.ts`](src/server/app.ts) is a function from a request to a response. It does not open a port, read a file or know what it runs on. Two small files give it a home:
+
+| | In Node | In a browser tab |
+| --- | --- | --- |
+| Entry | [`src/server/index.ts`](src/server/index.ts) | [`web/src/host.ts`](web/src/host.ts), a worker |
+| Requests arrive | over HTTP | as messages from the page |
+| Events leave | server-sent events | the same stream, read line by line and posted |
+| Journal | SQLite | memory |
+| Models | keys from the environment | recorded answers, or a key the visitor types in |
+| MCP | yes | no, nothing outside can reach a tab |
+
+The public demo is the second one. Agents, tools, rehearsals, policy, journal and the crash recovery are the same files in both, and the console only knows a `transport` ([`web/src/transport.ts`](web/src/transport.ts)). A demo that is a folder of static files has nothing to pay for, nothing to wake up, no key to leak and no limit on visitors.
+
+## Reproducible runs
+
+A session has one clock. It moves one simulated second per tick, and everything an agent waits for (a verification, a backoff, a restart after a crash) waits for a tick. So a run is decided by three things: the state of the store, what was broken, and what the models answered. Given the same three, it is the same run, to the second.
+
+That makes model answers recordable. [`src/eval/record.ts`](src/eval/record.ts) plays the five situations with a live model and keeps every answer under a hash of its prompt, in [`recorded/answers.json`](recorded/answers.json). While a model call is out, the clock stands still, so a slow model on a laptop makes the same recording as a fast one. [`recorded.ts`](src/runtime/llm/recorded.ts) is then a provider like any other. It answers the prompts it knows and lets the rest pass to the next provider or to the rule planner.
+
+Two consequences. A changed prompt or a changed simulator does not get an answer that no longer fits: the hash differs, and a test fails that plays all five situations from the recording. And the clock has to stand still while a person thinks about an approval, but only when a recording is playing. With a live model the incident goes on while you read.
 
 ## Your own agent, over MCP
 
