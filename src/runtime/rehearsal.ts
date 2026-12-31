@@ -53,6 +53,8 @@ export interface BranchResult {
   /** Sum of normalized objective violations at the end of the horizon. 0 means every objective is met. */
   finalDeficit: number;
   ordersLost: number;
+  /** Customer requests that failed within the horizon. For people to read, it does not decide anything. */
+  failedRequests: number;
   /** badSeconds / horizon + finalDeficit, plus a large penalty for data loss. Lower is better. */
   loss: number;
   /** One character per ten simulated seconds: "1" while a paging alert was firing, "0" otherwise. */
@@ -283,6 +285,7 @@ function runBranch(
   if (o.skew) applySkew(w, o.skew);
   if (wrongBy) applySkew(w, wrongBy);
   const lostBefore = w.counters.ordersLost;
+  const failedBefore = w.counters.requestsFailed;
   let maxTier: Tier = 1;
   let reversible = true;
   const result: BranchResult = {
@@ -306,6 +309,7 @@ function runBranch(
     after: {},
     finalDeficit: 0,
     ordersLost: 0,
+    failedRequests: 0,
     loss: 1e6,
     strip: '',
     copies: 1,
@@ -339,6 +343,7 @@ function runBranch(
   result.after = objectives(w, 45);
   m.finalDeficit = deficit(result.after);
   m.ordersLost = w.counters.ordersLost - lostBefore;
+  result.failedRequests = Math.round(w.counters.requestsFailed - failedBefore);
   Object.assign(result, judge(m, baseline, { stableS: o.stableS, relapseAfterS: RELAPSE_AFTER_S, blipS: 1, bucketS: 10 }));
   result.held = result.verdict === 'fixes' ? 1 : 0;
   return result;

@@ -113,6 +113,15 @@ export function checkRecord({ events }: IncidentRecord): RecordCheck {
 }
 
 /**
+ * What if we had done something else? Runs a plan on the store as it was when the agents
+ * rehearsed theirs. After an incident somebody always asks this, and usually nobody can tell.
+ */
+export function whatIf(events: JournalEvent[], key: string, plan: ActionCall[]): BranchResult | null {
+  const s = events.filter((e) => e.type === 'snapshot' && (e.data as Snapshot).key === key).at(-1)?.data as Snapshot | undefined;
+  return s ? (rehearse(s.world, [plan], { ...s.options, exclude: [], compare: false }).branches[0] ?? null) : null;
+}
+
+/**
  * A good forgery, to see what the check is worth: a plan that did not hold is made to look as if
  * it had, and every seal is calculated again.
  */

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS, setUp } from '../src/eval/scenarios.js';
 import type { JournalEvent } from '../src/runtime/journal.js';
-import { checkRecord, forge, type IncidentRecord } from '../src/runtime/record.js';
+import { checkRecord, forge, whatIf, type IncidentRecord } from '../src/runtime/record.js';
 import { canonical, FIRST, seal, sha256 } from '../src/runtime/seal.js';
 import { SqliteJournal } from '../src/server/sqlite-journal.js';
 import { brokenWorld, runOn } from './helpers.js';
@@ -97,6 +97,19 @@ describe('the record of an incident', () => {
 
     const waved = reseal(edit(record, (e) => e.type === 'phase' && data(e).decision, (d) => (d.decision = 'auto')));
     expect(checkRecord(waved)).toMatchObject({ ok: false, brokenAt: null, changes: [{ allowedBy: null }] });
+  });
+
+  it('answers what another plan would have done, on the store as it was', async () => {
+    const { events } = recordOf(await runOn(brokenWorld('conn_leak')));
+    const told = data(events.find((e) => e.type === 'rehearsal')!);
+    const known = told.branches[0];
+    expect(whatIf(events, told.key, known.plan)).toMatchObject({ label: known.label, verdict: known.verdict, strip: known.strip, failedRequests: known.failedRequests });
+
+    const restart = whatIf(events, told.key, [{ name: 'restart_service', args: { service: 'catalog' } }])!;
+    expect(restart.verdict).toBe('relapses');
+    expect(restart.failedRequests).toBeGreaterThan(1000);
+    expect(whatIf(events, told.key, [{ name: 'rollback_deploy', args: { service: 'orders' } }])!.verdict).toBe('invalid');
+    expect(whatIf(events, 'no such rehearsal', [{ name: 'restart_service', args: { service: 'catalog' } }])).toBeNull();
   });
 
   it('catches a change to a plan that was never rehearsed', async () => {

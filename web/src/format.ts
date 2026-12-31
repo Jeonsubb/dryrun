@@ -57,6 +57,8 @@ export const humanize = (text: string) =>
   });
 
 export const secs = (n: number) => (n < 120 ? `${Math.round(n)}s` : `${Math.floor(n / 60)}m ${String(Math.round(n % 60)).padStart(2, '0')}s`);
+/** Three digits are enough for a number that comes out of a copy. */
+export const about = (n: number) => (n < 100 ? Math.round(n) : Number(n.toPrecision(3))).toLocaleString('en-US');
 export const pct = (x: number, digits = 0) => `${(x * 100).toFixed(digits)}%`;
 export const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { STATUS, humanize, raw, rawPlan, say, sayPlan, secs } from './format';
+import { STATUS, about, humanize, pct, raw, rawPlan, say, sayPlan, secs } from './format';
 import { Record } from './Record';
 import { Rehearsal, type RehearsalData } from './Rehearsal';
 import type { Api } from './store';
@@ -168,7 +168,7 @@ function entry(e: Event, at: string, pinned: Event | null, onReview: () => void)
       return d.runbook && d.plan ? (
         <Entry key={key} at={at} kind="learn" title="Seen this before">
           <p>
-            {d.title}. Last time the cause was: {d.cause}
+            The symptoms match a runbook{d.similarity < 1 && ` to ${pct(d.similarity)}`}, so its plan goes straight to rehearsal. Last time the cause was: {d.cause}
           </p>
         </Entry>
       ) : (
@@ -245,14 +245,14 @@ function Story({ run, events, onReview }: { run: Run; events: Event[]; onReview:
   );
 }
 
-function Pinned({ events }: { events: Event[] }) {
+function Pinned({ events, path }: { events: Event[]; path: string }) {
   const main = mainRehearsal(events);
   if (!main) return null;
   const data = main.data as RehearsalData;
   return (
     <div className="pinned">
       <h3>What would happen if</h3>
-      <Rehearsal key={main.seq} data={data} />
+      <Rehearsal key={main.seq} data={data} path={path} />
     </div>
   );
 }
@@ -320,6 +320,10 @@ function Summary({ run, runs, events, sid }: { run: Run; runs: Run[]; events: Ev
   // The incident in which the runbook was written.
   const first = o?.source === 'runbook' ? runs.find((r) => r.outcome && r.outcome.source !== 'runbook' && r.outcome.rootCause === o.rootCause)?.stats : null;
   if (!o) return run.error ? <p className="summary">{run.error}</p> : null;
+  const main = mainRehearsal(events)?.data as RehearsalData | undefined;
+  const best = o.status === 'resolved' ? main?.branches.find((b) => b.id === main.chosen) : undefined;
+  const fewer = best ? main!.baseline.failedRequests - best.failedRequests : 0;
+  const spared = fewer >= 100 ? fewer : null;
   return (
     <dl className="summary">
       <div>
@@ -336,6 +340,14 @@ function Summary({ run, runs, events, sid }: { run: Run; runs: Run[]; events: Ev
           {o.actualRecoveryS !== null ? `${secs(o.actualRecoveryS)} after the change, ${o.predictedRecoveryS !== null ? `${secs(o.predictedRecoveryS)} predicted` : 'not predicted'}` : o.reason}
         </dd>
       </div>
+      {spared !== null && (
+        <div>
+          <dt>Difference</dt>
+          <dd>
+            The copy with this fix had {about(spared)} fewer failed requests in {Math.round(main!.horizonS / 60)} minutes than the copy without it
+          </dd>
+        </div>
+      )}
       {o.rolledBack.length > 0 && (
         <div>
           <dt>Taken back</dt>
@@ -357,14 +369,14 @@ function Summary({ run, runs, events, sid }: { run: Run; runs: Run[]; events: Ev
       {o.source === 'runbook' && (
         <div>
           <dt>Seen before</dt>
-          <dd>The runbook was rehearsed and it held, so nobody had to investigate.{first && ` The first time that took ${count(first.modelCalls, 'model call')} and ${count(tokens(first), 'token')}.`}</dd>
+          <dd>The runbook held on the copies, so no model was asked before the fix.{first && ` The first time took ${count(first.modelCalls, 'model call')} and ${count(tokens(first), 'token')}.`}</dd>
         </div>
       )}
       {s && (
         <div>
           <dt>Work</dt>
           <dd>
-            {run.agent ? `${run.agent} over MCP` : s.modelCalls > 0 ? `${count(s.modelCalls, 'model call')}, ${count(tokens(s), 'token')}` : 'no model calls'}
+            {run.agent ? `${run.agent} over MCP` : s.modelCalls > 0 ? `${count(s.modelCalls, 'model call')}${o.source === 'runbook' && s.modelCalls === 1 ? ' for the review' : ''}, ${count(tokens(s), 'token')}` : 'no model calls'}
             {s.offlineCalls > 0 ? `, ${count(s.offlineCalls, 'step')} answered by rules` : ''}, {count(s.toolCalls, 'tool call')}, {count(s.rehearsals, 'rehearsal')}
           </dd>
         </div>
@@ -553,7 +565,7 @@ export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
         <>
           <Next api={api} run={run} />
           <Summary run={run} runs={state.runs} events={events} sid={state.sid!} />
-          <Pinned events={events} />
+          <Pinned events={events} path={`/api/sessions/${state.sid}/runs/${run.id}`} />
           <Story run={run} events={events} onReview={() => setTab('review')} />
         </>
       )}

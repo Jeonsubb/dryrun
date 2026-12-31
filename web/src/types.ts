@@ -113,6 +113,7 @@ export interface Branch {
   relapseAtS: number | null;
   healthySeconds: number;
   ordersLost: number;
+  failedRequests: number;
   strip: string;
   copies: number;
   held: number;

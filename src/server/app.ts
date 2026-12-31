@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { JournalStore } from '../runtime/journal.js';
 import type { LlmRouter } from '../runtime/llm/router.js';
 import { MODES } from '../runtime/policy.js';
-import { checkRecord, forge } from '../runtime/record.js';
+import { checkRecord, forge, whatIf } from '../runtime/record.js';
 import { ACTIONS, PROPOSABLE } from '../world/actions.js';
 import { FAULTS, FAULT_BY_ID } from '../world/faults.js';
 import { ALERT_RULES } from '../world/world.js';
@@ -240,6 +240,20 @@ export function createApp({ journal, router, sessions, about, extend }: AppParts
     if (!allow(`check:${s.id}`, 20, 60_000)) return c.json({ error: 'too many checks, try again in a minute' }, 429);
     const record = { run, events: journal.read(run.id) };
     return c.json(checkRecord(c.req.query('forged') ? forge(record) : record));
+  });
+
+  /** Tries a plan of the visitor on the store as it was at one of the rehearsals. Nothing in production changes. */
+  app.post('/api/sessions/:sid/runs/:rid/what-if', async (c) => {
+    const s = withSession(c.req.param('sid'));
+    if (!s) return c.json(gone, 404);
+    const run = journal.getRun(c.req.param('rid'));
+    if (!run || run.sessionId !== s.id) return c.json({ error: 'run not found' }, 404);
+    const action = z.object({ name: z.string().max(40), args: z.record(z.union([z.string().max(60), z.number(), z.boolean()])) });
+    const b = await body(c, z.object({ key: z.string().max(80), actions: z.array(action).min(1).max(3) }));
+    if (!b) return c.json({ error: 'expected the key of a rehearsal and one to three actions' }, 400);
+    if (!allow(`what-if:${s.id}`, 40, 60_000)) return c.json({ error: 'too many tries, wait a minute' }, 429);
+    const branch = whatIf(journal.read(run.id), b.key, b.actions);
+    return branch ? c.json({ branch }) : c.json({ error: 'the store at that rehearsal is not in the record' }, 404);
   });
 
   extend?.(app);

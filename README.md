@@ -22,6 +22,8 @@ Dryrun does not ask the model to be sure. The agents investigate and propose sev
 2. **The rehearsal turns out to be wrong.** Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way.
 3. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
 
+Under the table you can try a fix of your own on the store as it was at that moment. A restart plus a pool three times the size, for example, holds for two minutes.
+
 What the agents say in these situations was recorded with Qwen3.5 9B, an open model that ran on a laptop. The recording holds the model's answers and nothing else: the store, the tools, the rehearsals, the policy, the checks and the recovery are computed while you watch. When you go off the recorded path, a rule planner answers and the trace says so. With **Connect a live model** your own key answers instead, from any OpenAI-compatible provider. It stays in the memory of your tab. Without a key you can also let a small model run on your graphics card, in the same tab, and then not even a prompt leaves your machine.
 
 **On your machine:**

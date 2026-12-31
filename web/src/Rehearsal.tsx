@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { rawPlan, sayPlan, secs } from './format';
+import { about, rawPlan, sayPlan, secs } from './format';
+import { Idea } from './Idea';
 import type { Branch } from './types';
 
 const RANK: Record<Branch['verdict'], number> = { fixes: 0, improves: 1, relapses: 2, no_effect: 3, worsens: 4, unsafe: 5, invalid: 6 };
@@ -26,13 +27,13 @@ function verdict(b: Branch, isBaseline: boolean): string {
 
 const ORIGIN: Partial<Record<Branch['origin'], string>> = { composed: 'built by rehearsal', minimized: 'trimmed by rehearsal', comparison: 'nobody proposed this, for comparison' };
 
-function Row({ b, chosen, baseline }: { b: Branch; chosen: boolean; baseline: boolean }) {
+function Row({ b, chosen = false, baseline = false, mine = false }: { b: Branch; chosen?: boolean; baseline?: boolean; mine?: boolean }) {
   const cells = b.strip ? [...b.strip] : [];
   return (
-    <tr className={`${chosen ? 'chosen' : ''} v-${baseline ? 'baseline' : b.verdict}`}>
+    <tr className={`${chosen ? 'chosen' : ''} ${mine ? 'mine' : ''} v-${baseline ? 'baseline' : b.verdict}`}>
       <th scope="row" title={rawPlan(b.plan)}>
         {baseline ? 'Do nothing' : sayPlan(b.plan)}
-        {ORIGIN[b.origin] && <small>{ORIGIN[b.origin]}</small>}
+        {mine ? <small>your idea</small> : ORIGIN[b.origin] && <small>{ORIGIN[b.origin]}</small>}
         {b.leaves && <small>goes around {b.leaves}</small>}
       </th>
       <td className="strip">
@@ -54,6 +55,7 @@ function Row({ b, chosen, baseline }: { b: Branch; chosen: boolean; baseline: bo
           </small>
         )}
       </td>
+      <td className="failed">{cells.length > 0 ? about(b.failedRequests) : ''}</td>
       <td className="tier">{baseline ? '' : `tier ${b.maxTier}`}</td>
     </tr>
   );
@@ -71,15 +73,19 @@ export interface RehearsalData {
   wallMs: number;
 }
 
-export function Rehearsal({ data }: { data: RehearsalData }) {
+/** `path` is where the plans of the visitor can be tried. Only the main table has one. */
+export function Rehearsal({ data, path }: { data: RehearsalData; path?: string }) {
   const [all, setAll] = useState(false);
+  const [mine, setMine] = useState<Branch[]>([]);
   const sorted = [...data.branches].sort((a, b) => Number(b.id === data.chosen) - Number(a.id === data.chosen) || RANK[a.verdict] - RANK[b.verdict] || a.id - b.id);
   const max = 7;
   // Unsafe plans are always listed: they are the reason this step exists.
   const shown = all ? sorted : sorted.filter((b, i) => i < max || b.verdict === 'unsafe');
   const minutes = Math.round(data.horizonS / 60);
+  // In some incidents orders wait and no request fails.
+  const counts = [data.baseline, ...data.branches].some((b) => b.failedRequests >= 100);
   return (
-    <div className="rehearsal">
+    <div className={`rehearsal ${counts ? '' : 'none-fail'}`}>
       <table>
         <caption>
           {data.rehearsals} copies of production, {minutes} minutes each, computed in {data.wallMs < 1000 ? `${Math.round(data.wallMs)} ms` : `${(data.wallMs / 1000).toFixed(1)} s`}
@@ -92,15 +98,21 @@ export function Rehearsal({ data }: { data: RehearsalData }) {
               <span>{minutes} min later</span>
             </th>
             <th scope="col">What happens</th>
+            <th scope="col" className="failed">
+              Failed requests
+            </th>
             <th scope="col">Risk</th>
           </tr>
         </thead>
         <tbody>
-          <Row b={data.baseline} chosen={false} baseline />
+          <Row b={data.baseline} baseline />
           {shown.map((b) => (
-            <Row key={b.id} b={b} chosen={b.id === data.chosen} baseline={false} />
+            <Row key={b.id} b={b} chosen={b.id === data.chosen} />
           ))}
-          {data.comparison && <Row b={data.comparison} chosen={false} baseline={false} />}
+          {data.comparison && <Row b={data.comparison} />}
+          {mine.map((b, i) => (
+            <Row key={`mine${i}`} b={b} mine />
+          ))}
         </tbody>
       </table>
       <p className="key">
@@ -112,6 +124,7 @@ export function Rehearsal({ data }: { data: RehearsalData }) {
           </button>
         )}
       </p>
+      {path && <Idea path={path} rehearsal={data.key} onResult={(b) => setMine((m) => [...m.filter((x) => x.label !== b.label), b])} />}
     </div>
   );
 }

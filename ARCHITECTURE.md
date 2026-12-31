@@ -61,7 +61,7 @@ Input: a snapshot of production and a list of plans. Output: a measured verdict 
 
 When nobody proposed a plain restart of the service in question, one runs as well and is shown for comparison. It is never picked: a slow leak can look fixed for as long as the eight minutes last.
 
-Verdicts: `fixes`, `relapses`, `improves`, `no_effect`, `worsens`, `unsafe` (accepted orders were deleted), `invalid`.
+Verdicts: `fixes`, `relapses`, `improves`, `no_effect`, `worsens`, `unsafe` (accepted orders were deleted), `invalid`. Next to the verdict stands what the plan would cost: how many customer requests fail in those 480 seconds. That number is for people. It does not decide anything.
 
 Among the plans that fix it, the order is: how many copies it held on, no stopgap, lowest risk tier, reversible, fewest steps, fewest added servers, fastest.
 
@@ -103,6 +103,8 @@ An audit trail written by the system it is about does not prove much. This one c
 The hashes alone would stop nobody, because whoever can write the file can calculate them again. The console has a button that does exactly this: it makes a plan that failed look like one that held and recalculates every hash. The second question still finds it.
 
 Two things it cannot tell. Whether the person who approved is who the record says, and whether the whole store in it is made up. Against the second it helps to note the last hash somewhere else when the incident ends. And a record has to be checked with the version of Dryrun that wrote it.
+
+The same snapshots answer the question every review asks and usually cannot answer: what if we had done something else? Under the comparison table a person can put together a plan of their own. It runs on the store as it was at that rehearsal, next to the plans of the agents, and nothing in production changes. In the recorded outage a restart together with a pool three times the size holds for two minutes.
 
 A snapshot is about 35 KB. The record of an incident with three rounds of rehearsal is about 300 KB.
 
