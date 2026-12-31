@@ -1,0 +1,64 @@
+# With and without the rehearsal
+
+The same model with the same tools, twice.
+
+- **Single agent.** It sees the output of all tools at once, names a cause and changes production. It is told what its change did and has up to three attempts, as many as Dryrun.
+- **Dryrun.** The whole pipeline in autonomous mode, so nobody is asked.
+
+23 incidents, one random seed each: the thirteen faults a visitor can start from the console, six faults with a harmless change right before them that looks guilty, and four pairs of faults. The model is Qwen3.5 9B on a laptop. The score comes from the store ten minutes after a run has ended, not from what the agent says about itself.
+
+| | Single agent | Dryrun |
+| --- | --- | --- |
+| Incidents recovered | 19 of 23 | 23 of 23 |
+| A right fix for every fault in effect | 20 of 23 | 23 of 23 |
+| Said "resolved", and the outage came back | 1 | 0 |
+| Runs with a needless change to production | 5 of 23 | 0 of 23 |
+| Needless changes | 8 | 0 |
+| Orders lost | 0 | 0 |
+| Median time to recovery, simulated | 33 s | 42 s |
+| Median model calls | 1 | 7 |
+| Median tokens | 3,650 | 11,962 |
+
+| Incidents | Single agent recovered | Dryrun recovered | Single agent, needless changes | Dryrun, needless changes |
+| --- | --- | --- | --- | --- |
+| One fault | 12 of 13 | 13 of 13 | 2 | 0 |
+| One fault, and a harmless change right before it | 4 of 6 | 6 of 6 | 5 | 0 |
+| Two faults at once | 3 of 4 | 4 of 4 | 1 | 0 |
+
+## What this does not show
+
+- It is one run per incident, and a model does not answer the same way twice. In an earlier run over ten of these incidents the single agent recovered 8 of 10. A difference of one or two incidents is noise.
+- This is home ground. The faults, the tools and the catalog were written together with Dryrun, and the earlier run changed it: there it recovered 8 of 10 and handed the other two to a person, because the model never proposed the missing step. That is why the search through the catalog was added. So this table shows that the search closes that gap. How far it carries is measured without a model in [search.md](search.md), on 184 incidents.
+- The single agent is no straw man. Where one fault has one obvious fix it is right, and it needs one model call where Dryrun needs 5 to 10.
+- Autonomous mode is not the default. In supervised mode a person is asked before a plan that no agent proposed is applied.
+- Thinking time was billed to the incident at a tenth of the real time, because a laptop is slower than a hosted model.
+
+## Every run
+
+| Incident | Single agent | Dryrun |
+| --- | --- | --- |
+| poison_message + fulfillment_config | recovered in 192 s<br>rollback_deploy(service="fulfillment")<br>quarantine_message(queue="orders", message_id="ord_0017b4")<br>scale_service(service="fulfillment", replicas=4)<br>set_flag(flag="checkout_degraded_mode", value=true)<br>set_flag(flag="psp_provider", value="backup") | recovered in 52 s<br>quarantine_message(queue="orders", message_id="ord_0017b4") |
+| psp_key_expired + payments_deploy | recovered in 33 s<br>rotate_secret(name="psp_api_key") | recovered in 42 s<br>set_flag(flag="psp_provider", value="backup") |
+| cert_expired + gateway_timeout | recovered in 31 s<br>renew_cert(name="checkout.internal") | recovered in 41 s<br>renew_cert(name="checkout.internal") |
+| disk_full + catalog_deploy | **said resolved, broke again**<br>purge_logs(target="db") | recovered in 50 s<br>purge_logs(target="db")<br>set_flag(flag="debug_sql_logging", value=false) |
+| traffic_surge + gateway_timeout | **not recovered**<br>scale_service(service="gateway", replicas=3)<br>rollback_deploy(service="catalog")<br>scale_service(service="catalog", replicas=4) | recovered in 50 s<br>scale_service(service="gateway", replicas=6)<br>scale_service(service="catalog", replicas=6)<br>scale_service(service="checkout", replicas=6)<br>scale_service(service="fulfillment", replicas=6) |
+| psp_brownout + payments_deploy | recovered in 32 s<br>set_flag(flag="psp_provider", value="backup") | recovered in 40 s<br>set_flag(flag="psp_provider", value="backup") |
+| bad_deploy + poison_message | **not recovered**<br>rollback_deploy(service="checkout")<br>quarantine_message(queue="orders", message_id="ord_0017b4")<br>rollback_deploy(service="checkout") | recovered in 42 s<br>quarantine_message(queue="orders", message_id="ord_0017b4")<br>rollback_deploy(service="checkout") |
+| cache_ttl + psp_key_expired | recovered in 168 s<br>set_config(service="catalog", key="cache_ttl_sec", value="300")<br>set_flag(flag="psp_provider", value="backup") | recovered in 44 s<br>set_config(service="catalog", key="cache_ttl_sec", value=300)<br>set_flag(flag="psp_provider", value="backup") |
+| cert_expired + conn_leak | recovered in 305 s<br>renew_cert(name="checkout.internal")<br>set_config(service="catalog", key="db_pool_size", value=40)<br>rollback_deploy(service="catalog") | recovered in 41 s<br>rollback_deploy(service="catalog")<br>renew_cert(name="checkout.internal") |
+| slow_query + bad_timeout | recovered in 219 s<br>set_config(service="checkout", key="payments_timeout_ms", value="3000")<br>create_index(index="products_description_trgm_idx") | recovered in 46 s<br>set_flag(flag="search_v2", value=false)<br>set_config(service="checkout", key="payments_timeout_ms", value=3000) |
+| bad_deploy | recovered in 30 s<br>rollback_deploy(service="checkout") | recovered in 39 s<br>rollback_deploy(service="checkout") |
+| conn_leak | recovered in 31 s<br>rollback_deploy(service="catalog") | recovered in 39 s<br>rollback_deploy(service="catalog") |
+| slow_query | recovered in 33 s<br>set_flag(flag="search_v2", value=false) | recovered in 87 s<br>create_index(index="products_description_trgm_idx") |
+| poison_message | recovered in 41 s<br>quarantine_message(queue="orders", message_id="ord_0017b4") | recovered in 49 s<br>quarantine_message(queue="orders", message_id="ord_0017b4") |
+| psp_key_expired | recovered in 49 s<br>rotate_secret(name="psp_api_key") | recovered in 40 s<br>set_flag(flag="psp_provider", value="backup") |
+| psp_brownout | recovered in 32 s<br>set_flag(flag="psp_provider", value="backup") | recovered in 44 s<br>set_flag(flag="psp_provider", value="backup") |
+| cache_ttl | recovered in 31 s<br>set_config(service="catalog", key="cache_ttl_sec", value="300") | recovered in 42 s<br>set_config(service="catalog", key="cache_ttl_sec", value=300) |
+| mem_leak | recovered in 16 s<br>rollback_deploy(service="gateway") | recovered in 16 s<br>rollback_deploy(service="gateway") |
+| traffic_surge | **not recovered**<br>rollback_deploy(service="catalog")<br>scale_service(service="catalog", replicas=3)<br>scale_service(service="checkout", replicas=10) | recovered in 54 s<br>scale_service(service="gateway", replicas=6)<br>scale_service(service="catalog", replicas=6)<br>scale_service(service="checkout", replicas=6)<br>scale_service(service="fulfillment", replicas=6) |
+| disk_full | recovered in 310 s<br>set_flag(flag="debug_sql_logging", value=false)<br>purge_logs(target="db") | recovered in 56 s<br>purge_logs(target="db")<br>set_flag(flag="debug_sql_logging", value=false) |
+| cert_expired | recovered in 31 s<br>renew_cert(name="checkout.internal") | recovered in 44 s<br>renew_cert(name="checkout.internal") |
+| bad_timeout | recovered in 31 s<br>set_config(service="checkout", key="payments_timeout_ms", value=3000) | recovered in 41 s<br>set_config(service="checkout", key="payments_timeout_ms", value=3000) |
+| psp_outage | recovered in 168 s<br>set_flag(flag="psp_provider", value="backup")<br>set_flag(flag="checkout_degraded_mode", value=true) | recovered in 39 s<br>set_flag(flag="checkout_degraded_mode", value=true) |
+
+Raw rows: [agents.json](agents.json), the earlier run: [agents-before-search.json](agents-before-search.json). Run it yourself with `npm run eval -- --seeds 1` and a model in `.env`.

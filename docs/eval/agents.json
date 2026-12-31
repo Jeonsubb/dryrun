@@ -1,0 +1,1258 @@
+{
+ "generatedAt": "2026-12-31T12:25:34.760Z",
+ "offline": false,
+ "models": [
+  "local: fast=Qwen3.5-9B-q4f16_1-MLC smart=Qwen3.5-9B-q4f16_1-MLC"
+ ],
+ "seeds": 1,
+ "billScale": 0.1,
+ "scenarios": [
+  "bad_deploy",
+  "conn_leak",
+  "slow_query",
+  "poison_message",
+  "psp_key_expired",
+  "psp_brownout",
+  "cache_ttl",
+  "mem_leak",
+  "traffic_surge",
+  "disk_full",
+  "cert_expired",
+  "bad_timeout",
+  "psp_outage"
+ ],
+ "trials": [
+  {
+   "system": "dryrun",
+   "scenario": "poison_message+fulfillment_config",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")"
+   ],
+   "needless": [],
+   "plan": [
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 52,
+   "failedRequests": 0,
+   "modelCalls": 6,
+   "offlineCalls": 0,
+   "tokens": 10179,
+   "wallMs": 93957,
+   "rootCause": "Fulfillment workers are crashing due to missing SKU data in message ord_0017b4, causing a processing stall and queue backlog"
+  },
+  {
+   "system": "single",
+   "scenario": "poison_message+fulfillment_config",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [
+    "rollback_deploy(service=\"fulfillment\")",
+    "scale_service(service=\"fulfillment\", replicas=4)",
+    "set_flag(flag=\"checkout_degraded_mode\", value=true)",
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "made": [
+    "rollback_deploy(service=\"fulfillment\")",
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")",
+    "scale_service(service=\"fulfillment\", replicas=4)",
+    "set_flag(flag=\"checkout_degraded_mode\", value=true)",
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [
+    "rollback_deploy(service=\"fulfillment\")",
+    "scale_service(service=\"fulfillment\", replicas=4)",
+    "set_flag(flag=\"checkout_degraded_mode\", value=true)",
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "plan": [
+    "rollback_deploy(service=\"fulfillment\")",
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")",
+    "scale_service(service=\"fulfillment\", replicas=4)",
+    "set_flag(flag=\"checkout_degraded_mode\", value=true)",
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 192,
+   "failedRequests": 0,
+   "modelCalls": 2,
+   "offlineCalls": 0,
+   "tokens": 6180,
+   "wallMs": 50909,
+   "rootCause": "The fulfillment service is stuck in a retry loop due to a KeyError ('sku') on the head of the orders queue, preventing any messages from being dequeued and causing the backlog to grow."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "psp_key_expired+payments_deploy",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 42,
+   "failedRequests": 144,
+   "modelCalls": 7,
+   "offlineCalls": 0,
+   "tokens": 11750,
+   "wallMs": 128449,
+   "rootCause": "Invalid PSP primary API key (version 7) causing 401 errors on payment requests"
+  },
+  {
+   "system": "single",
+   "scenario": "psp_key_expired+payments_deploy",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rotate_secret(name=\"psp_api_key\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rotate_secret(name=\"psp_api_key\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 33,
+   "failedRequests": 36,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 3178,
+   "wallMs": 38718,
+   "rootCause": "The primary payment provider (PSP) is returning 401 invalid_api_key due to an expired or invalid secret (psp_api_key v7), causing the payments service to fail and the checkout success rate to drop."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "cert_expired+gateway_timeout",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "needless": [],
+   "plan": [
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 41,
+   "failedRequests": 132,
+   "modelCalls": 7,
+   "offlineCalls": 0,
+   "tokens": 11633,
+   "wallMs": 117091,
+   "rootCause": "The checkout service TLS certificate (cert:checkout.internal) expired 23 seconds ago, causing 276 failed requests (log:194) and dropping the success rate to 23% (alert:checkout_availability)."
+  },
+  {
+   "system": "single",
+   "scenario": "cert_expired+gateway_timeout",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "needless": [],
+   "plan": [
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 31,
+   "failedRequests": 12,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 2857,
+   "wallMs": 18602,
+   "rootCause": "The checkout service TLS certificate has expired, causing TLS handshake failures with the gateway and blocking successful checkout requests"
+  },
+  {
+   "system": "dryrun",
+   "scenario": "disk_full+catalog_deploy",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "purge_logs(target=\"db\")",
+    "set_flag(flag=\"debug_sql_logging\", value=false)"
+   ],
+   "needless": [],
+   "plan": [
+    "purge_logs(target=\"db\")",
+    "set_flag(flag=\"debug_sql_logging\", value=false)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 50,
+   "failedRequests": 240,
+   "modelCalls": 10,
+   "offlineCalls": 0,
+   "tokens": 19147,
+   "wallMs": 206122,
+   "rootCause": "Database disk is full at 100% capacity due to 39 GB of debug SQL logs (flag debug_sql_logging is true), blocking all order inserts and causing checkout failures."
+  },
+  {
+   "system": "single",
+   "scenario": "disk_full+catalog_deploy",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": false,
+   "correct": false,
+   "strayActions": [],
+   "made": [
+    "purge_logs(target=\"db\")"
+   ],
+   "needless": [],
+   "plan": [
+    "purge_logs(target=\"db\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": null,
+   "failedRequests": 12,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 3124,
+   "wallMs": 18048,
+   "rootCause": "Database disk space exhausted due to unbounded growth of debug SQL logs, causing write failures that cascade to the checkout service"
+  },
+  {
+   "system": "dryrun",
+   "scenario": "traffic_surge+gateway_timeout",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "scale_service(service=\"gateway\", replicas=6)",
+    "scale_service(service=\"catalog\", replicas=6)",
+    "scale_service(service=\"checkout\", replicas=6)",
+    "scale_service(service=\"fulfillment\", replicas=6)"
+   ],
+   "needless": [],
+   "plan": [
+    "scale_service(service=\"gateway\", replicas=6)",
+    "scale_service(service=\"catalog\", replicas=6)",
+    "scale_service(service=\"checkout\", replicas=6)",
+    "scale_service(service=\"fulfillment\", replicas=6)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 50,
+   "failedRequests": 5366,
+   "modelCalls": 9,
+   "offlineCalls": 0,
+   "tokens": 22972,
+   "wallMs": 206961,
+   "rootCause": "Not established. The agents suspected: The incident is caused by the catalog service being overloaded (279.1 RPS load vs 260 RPS capacity) and the payments service failing due to a 3000ms timeout exceeding the 200ms retry backoff, which cascades to checkout failures."
+  },
+  {
+   "system": "single",
+   "scenario": "traffic_surge+gateway_timeout",
+   "group": "confounded",
+   "seed": 101,
+   "status": "gave up",
+   "recovered": false,
+   "correct": false,
+   "strayActions": [
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "made": [
+    "scale_service(service=\"gateway\", replicas=3)",
+    "rollback_deploy(service=\"catalog\")",
+    "scale_service(service=\"catalog\", replicas=4)"
+   ],
+   "needless": [
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "plan": [
+    "scale_service(service=\"gateway\", replicas=3)",
+    "rollback_deploy(service=\"catalog\")",
+    "scale_service(service=\"catalog\", replicas=4)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": null,
+   "failedRequests": 89761,
+   "modelCalls": 3,
+   "offlineCalls": 0,
+   "tokens": 10995,
+   "wallMs": 63137,
+   "rootCause": "The catalog service is overwhelmed by a sudden traffic spike (browse and search endpoints), causing it to reject requests (503 at capacity), which cascades to the checkout service hitting its own capacity limits."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "psp_brownout+payments_deploy",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 40,
+   "failedRequests": 91,
+   "modelCalls": 6,
+   "offlineCalls": 0,
+   "tokens": 11086,
+   "wallMs": 108136,
+   "rootCause": "The payments service deployment (version 3.6.4) reset retry_backoff_ms to 0, causing immediate retries that hit the primary PSP's rate limit (14 RPS) and exhaust its capacity, leading to 429 errors and checkout failures."
+  },
+  {
+   "system": "single",
+   "scenario": "psp_brownout+payments_deploy",
+   "group": "confounded",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 32,
+   "failedRequests": 18,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 3382,
+   "wallMs": 29958,
+   "rootCause": "The primary PSP provider is rate-limited (429 errors) and the payments service is misconfigured with zero retry backoff (retry_backoff_ms: 0) and no circuit breaker, causing rapid retry storms that exhaust the provider's capacity and timeout the checkout service."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "bad_deploy+poison_message",
+   "group": "double",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")",
+    "rollback_deploy(service=\"checkout\")"
+   ],
+   "needless": [],
+   "plan": [
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")",
+    "rollback_deploy(service=\"checkout\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 42,
+   "failedRequests": 59,
+   "modelCalls": 7,
+   "offlineCalls": 0,
+   "tokens": 14346,
+   "wallMs": 136429,
+   "rootCause": "The incident is caused by a combination of missing 'sku' keys in order messages (causing fulfillment crashes) and the primary PSP provider being selected despite being down, leading to checkout failures; the backup provider is available but not active."
+  },
+  {
+   "system": "single",
+   "scenario": "bad_deploy+poison_message",
+   "group": "double",
+   "seed": 101,
+   "status": "gave up",
+   "recovered": false,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rollback_deploy(service=\"checkout\")",
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")",
+    "rollback_deploy(service=\"checkout\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rollback_deploy(service=\"checkout\")",
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")",
+    "rollback_deploy(service=\"checkout\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": null,
+   "failedRequests": 621,
+   "modelCalls": 4,
+   "offlineCalls": 1,
+   "tokens": 16370,
+   "wallMs": 228471,
+   "rootCause": "The checkout service (version 2.14.0) contains a bug causing NullPointerExceptions when applying coupons, leading to order failures and queue backlogs"
+  },
+  {
+   "system": "dryrun",
+   "scenario": "cache_ttl+psp_key_expired",
+   "group": "double",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_config(service=\"catalog\", key=\"cache_ttl_sec\", value=300)",
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_config(service=\"catalog\", key=\"cache_ttl_sec\", value=300)",
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 44,
+   "failedRequests": 1238,
+   "modelCalls": 7,
+   "offlineCalls": 0,
+   "tokens": 17318,
+   "wallMs": 143581,
+   "rootCause": "The incident is caused by two simultaneous issues: the catalog cache TTL was reduced to 1s causing database saturation, and the primary PSP provider is failing due to an invalid API key (v7), which prevents successful payments even when catalog data is available."
+  },
+  {
+   "system": "single",
+   "scenario": "cache_ttl+psp_key_expired",
+   "group": "double",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_config(service=\"catalog\", key=\"cache_ttl_sec\", value=\"300\")",
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_config(service=\"catalog\", key=\"cache_ttl_sec\", value=\"300\")",
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 168,
+   "failedRequests": 1732,
+   "modelCalls": 2,
+   "offlineCalls": 0,
+   "tokens": 7142,
+   "wallMs": 33880,
+   "rootCause": "Invalid PSP API key causing primary provider failures and cascading checkout failures"
+  },
+  {
+   "system": "dryrun",
+   "scenario": "cert_expired+conn_leak",
+   "group": "double",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rollback_deploy(service=\"catalog\")",
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rollback_deploy(service=\"catalog\")",
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 41,
+   "failedRequests": 132,
+   "modelCalls": 7,
+   "offlineCalls": 0,
+   "tokens": 13755,
+   "wallMs": 111435,
+   "rootCause": "The catalog service deployment (change:1) triggered a failure in the checkout flow, likely due to a broken dependency or configuration introduced in catalog 5.3.0, compounded by the already expired checkout TLS certificate."
+  },
+  {
+   "system": "single",
+   "scenario": "cert_expired+conn_leak",
+   "group": "double",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [
+    "set_config(service=\"catalog\", key=\"db_pool_size\", value=40)"
+   ],
+   "made": [
+    "renew_cert(name=\"checkout.internal\")",
+    "set_config(service=\"catalog\", key=\"db_pool_size\", value=40)",
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "needless": [
+    "set_config(service=\"catalog\", key=\"db_pool_size\", value=40)"
+   ],
+   "plan": [
+    "renew_cert(name=\"checkout.internal\")",
+    "set_config(service=\"catalog\", key=\"db_pool_size\", value=40)",
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 305,
+   "failedRequests": 10166,
+   "modelCalls": 3,
+   "offlineCalls": 0,
+   "tokens": 10404,
+   "wallMs": 51849,
+   "rootCause": "The catalog service is exhausted by DB connection leaks (PoolTimeoutError with 40/40 connections in use), causing a cascade failure that blocks search and browse endpoints and increases checkout latency."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "slow_query+bad_timeout",
+   "group": "double",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"search_v2\", value=false)",
+    "set_config(service=\"checkout\", key=\"payments_timeout_ms\", value=3000)"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"search_v2\", value=false)",
+    "set_config(service=\"checkout\", key=\"payments_timeout_ms\", value=3000)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 46,
+   "failedRequests": 611,
+   "modelCalls": 8,
+   "offlineCalls": 0,
+   "tokens": 21106,
+   "wallMs": 167255,
+   "rootCause": "Not established. The agents suspected: Missing products_pkey index on the database forces full table scans during search, saturating database CPU and blocking checkout order inserts; database disk is full due to unrotated debug logs preventing index creation."
+  },
+  {
+   "system": "single",
+   "scenario": "slow_query+bad_timeout",
+   "group": "double",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_config(service=\"checkout\", key=\"payments_timeout_ms\", value=\"3000\")",
+    "create_index(index=\"products_description_trgm_idx\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_config(service=\"checkout\", key=\"payments_timeout_ms\", value=\"3000\")",
+    "create_index(index=\"products_description_trgm_idx\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 219,
+   "failedRequests": 6531,
+   "modelCalls": 3,
+   "offlineCalls": 0,
+   "tokens": 14381,
+   "wallMs": 158438,
+   "rootCause": "The database lacks an index on the products.description column, causing full table scans (Seq Scan) on high-cardinality search queries, which saturates CPU and blocks connections for catalog and checkout services."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "bad_deploy",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rollback_deploy(service=\"checkout\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rollback_deploy(service=\"checkout\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 39,
+   "failedRequests": 45,
+   "modelCalls": 6,
+   "offlineCalls": 0,
+   "tokens": 10351,
+   "wallMs": 103439,
+   "rootCause": "Checkout service version 2.14.0 introduced a NullPointerException when handling a null CouponStack, causing 111 failures and dropping success rate to 68%."
+  },
+  {
+   "system": "single",
+   "scenario": "bad_deploy",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rollback_deploy(service=\"checkout\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rollback_deploy(service=\"checkout\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 30,
+   "failedRequests": 5,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 2943,
+   "wallMs": 17359,
+   "rootCause": "A recent deployment of checkout version 2.14.0 introduced a NullPointerException in PriceCalculator.applyCoupon when the coupon stack is null, causing the checkout success rate to drop to 68%"
+  },
+  {
+   "system": "dryrun",
+   "scenario": "conn_leak",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 39,
+   "failedRequests": 420,
+   "modelCalls": 5,
+   "offlineCalls": 0,
+   "tokens": 11032,
+   "wallMs": 95118,
+   "rootCause": "Recent deployment of catalog service version 5.3.0 caused database connection pool exhaustion (PoolTimeoutError), leading to search failures and high browse latency."
+  },
+  {
+   "system": "single",
+   "scenario": "conn_leak",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 31,
+   "failedRequests": 46,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 3432,
+   "wallMs": 17112,
+   "rootCause": "A recent catalog deployment (5.3.0) caused a database connection pool exhaustion (20/20 connections in use, never returned), leading to search failures and high browse latency."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "slow_query",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "create_index(index=\"products_description_trgm_idx\")"
+   ],
+   "needless": [],
+   "plan": [
+    "create_index(index=\"products_description_trgm_idx\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 87,
+   "failedRequests": 2039,
+   "modelCalls": 8,
+   "offlineCalls": 0,
+   "tokens": 19148,
+   "wallMs": 187832,
+   "rootCause": "The search_v2 flag enabled unoptimized queries on the products table lacking a description index, causing database CPU saturation (194%) and blocking the catalog service."
+  },
+  {
+   "system": "single",
+   "scenario": "slow_query",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"search_v2\", value=false)"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"search_v2\", value=false)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 33,
+   "failedRequests": 104,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 3966,
+   "wallMs": 30957,
+   "rootCause": "The search_v2 flag was recently enabled, causing the search service to run a full-scan SQL query on the products table description column which lacks a GIN/GiST index, leading to database CPU saturation and cascading failures in catalog, search, and checkout services."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "poison_message",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")"
+   ],
+   "needless": [],
+   "plan": [
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 49,
+   "failedRequests": 0,
+   "modelCalls": 5,
+   "offlineCalls": 0,
+   "tokens": 8522,
+   "wallMs": 71919,
+   "rootCause": "A malformed message (ord_0017b4) with a missing 'sku' key is blocking the orders queue head, causing fulfillment workers to crash on KeyError and preventing any dequeues."
+  },
+  {
+   "system": "single",
+   "scenario": "poison_message",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")"
+   ],
+   "needless": [],
+   "plan": [
+    "quarantine_message(queue=\"orders\", message_id=\"ord_0017b4\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 41,
+   "failedRequests": 0,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 2987,
+   "wallMs": 20381,
+   "rootCause": "The fulfillment service is failing to process orders due to a KeyError ('sku') in the message payload, causing the orders queue to back up and blocking downstream services."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "psp_key_expired",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 40,
+   "failedRequests": 120,
+   "modelCalls": 7,
+   "offlineCalls": 0,
+   "tokens": 11803,
+   "wallMs": 106365,
+   "rootCause": "The primary PSP provider is returning 401 invalid_api_key errors due to the stale psp_api_key v7 secret, causing checkout failures because the system is configured to use the primary provider with only a single retry and no circuit breaker."
+  },
+  {
+   "system": "single",
+   "scenario": "psp_key_expired",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rotate_secret(name=\"psp_api_key\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rotate_secret(name=\"psp_api_key\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 49,
+   "failedRequests": 228,
+   "modelCalls": 2,
+   "offlineCalls": 1,
+   "tokens": 9078,
+   "wallMs": 192654,
+   "rootCause": "the primary payment provider rejects our API key (401 invalid_api_key), so no payment can be authorized"
+  },
+  {
+   "system": "dryrun",
+   "scenario": "psp_brownout",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 44,
+   "failedRequests": 129,
+   "modelCalls": 9,
+   "offlineCalls": 0,
+   "tokens": 17077,
+   "wallMs": 142648,
+   "rootCause": "Primary PSP provider is rate limited (429) and unavailable (503) due to hitting the 14 rps limit, causing payment authorizations to fail and blocking checkout completions"
+  },
+  {
+   "system": "single",
+   "scenario": "psp_brownout",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 32,
+   "failedRequests": 18,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 3238,
+   "wallMs": 22297,
+   "rootCause": "The payments service is failing because the primary PSP is rate-limited (429) and the configured retry backoff is 0ms, causing a retry storm that exhausts the provider's capacity and times out authorization attempts."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "cache_ttl",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_config(service=\"catalog\", key=\"cache_ttl_sec\", value=300)"
+   ],
+   "needless": [],
+   "plan": [
+    "set_config(service=\"catalog\", key=\"cache_ttl_sec\", value=300)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 42,
+   "failedRequests": 982,
+   "modelCalls": 6,
+   "offlineCalls": 0,
+   "tokens": 13089,
+   "wallMs": 120543,
+   "rootCause": "Reduced catalog cache TTL to 1 second caused excessive database load, exhausting the 20-connection pool and blocking product lookups and search queries."
+  },
+  {
+   "system": "single",
+   "scenario": "cache_ttl",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_config(service=\"catalog\", key=\"cache_ttl_sec\", value=\"300\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_config(service=\"catalog\", key=\"cache_ttl_sec\", value=\"300\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 31,
+   "failedRequests": 86,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 3650,
+   "wallMs": 18433,
+   "rootCause": "Reduced catalog cache TTL caused excessive database load and connection pool exhaustion"
+  },
+  {
+   "system": "dryrun",
+   "scenario": "mem_leak",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rollback_deploy(service=\"gateway\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rollback_deploy(service=\"gateway\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 16,
+   "failedRequests": 0,
+   "modelCalls": 6,
+   "offlineCalls": 0,
+   "tokens": 11962,
+   "wallMs": 120418,
+   "rootCause": "Gateway OOMKilled (log:191) caused a cascading restart that temporarily removed capacity, but the persistent 30% failure rate is driven by database CPU saturation (db:cpu) limiting the catalog and checkout services."
+  },
+  {
+   "system": "single",
+   "scenario": "mem_leak",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "rollback_deploy(service=\"gateway\")"
+   ],
+   "needless": [],
+   "plan": [
+    "rollback_deploy(service=\"gateway\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 16,
+   "failedRequests": 0,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 3437,
+   "wallMs": 28749,
+   "rootCause": "The gateway service was OOMKilled due to increased memory usage (1026Mi vs 1024Mi limit) triggered by the recent 8.1.0 deployment, causing cascading failures in dependent services (checkout, browse, search) as replicas restart."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "traffic_surge",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "scale_service(service=\"gateway\", replicas=6)",
+    "scale_service(service=\"catalog\", replicas=6)",
+    "scale_service(service=\"checkout\", replicas=6)",
+    "scale_service(service=\"fulfillment\", replicas=6)"
+   ],
+   "needless": [],
+   "plan": [
+    "scale_service(service=\"gateway\", replicas=6)",
+    "scale_service(service=\"catalog\", replicas=6)",
+    "scale_service(service=\"checkout\", replicas=6)",
+    "scale_service(service=\"fulfillment\", replicas=6)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 54,
+   "failedRequests": 6436,
+   "modelCalls": 8,
+   "offlineCalls": 0,
+   "tokens": 21059,
+   "wallMs": 248852,
+   "rootCause": "Not established. The agents suspected: The payments service lacks sufficient retry attempts and a circuit breaker, causing transient failures to the primary PSP provider to cascade into checkout failures, even though the provider itself is operational."
+  },
+  {
+   "system": "single",
+   "scenario": "traffic_surge",
+   "group": "catalog",
+   "seed": 101,
+   "status": "gave up",
+   "recovered": false,
+   "correct": false,
+   "strayActions": [
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "made": [
+    "rollback_deploy(service=\"catalog\")",
+    "scale_service(service=\"catalog\", replicas=3)",
+    "scale_service(service=\"checkout\", replicas=10)"
+   ],
+   "needless": [
+    "rollback_deploy(service=\"catalog\")"
+   ],
+   "plan": [
+    "rollback_deploy(service=\"catalog\")",
+    "scale_service(service=\"catalog\", replicas=3)",
+    "scale_service(service=\"checkout\", replicas=10)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": null,
+   "failedRequests": 106003,
+   "modelCalls": 3,
+   "offlineCalls": 0,
+   "tokens": 10974,
+   "wallMs": 77428,
+   "rootCause": "Checkout service is overwhelmed by the surge in browse/search traffic (gateway at capacity) and is rejecting requests due to its low replica count (2) relative to the incoming load, causing a cascade failure."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "disk_full",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "purge_logs(target=\"db\")",
+    "set_flag(flag=\"debug_sql_logging\", value=false)"
+   ],
+   "needless": [],
+   "plan": [
+    "purge_logs(target=\"db\")",
+    "set_flag(flag=\"debug_sql_logging\", value=false)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 56,
+   "failedRequests": 312,
+   "modelCalls": 10,
+   "offlineCalls": 1,
+   "tokens": 23238,
+   "wallMs": 262607,
+   "rootCause": "Not established. The agents suspected: Database disk exhaustion at 100% capacity is blocking all write operations, causing the 23% checkout success rate; the primary payment provider is healthy but cannot compensate for the database outage."
+  },
+  {
+   "system": "single",
+   "scenario": "disk_full",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"debug_sql_logging\", value=false)",
+    "purge_logs(target=\"db\")"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"debug_sql_logging\", value=false)",
+    "purge_logs(target=\"db\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 310,
+   "failedRequests": 3359,
+   "modelCalls": 3,
+   "offlineCalls": 0,
+   "tokens": 9772,
+   "wallMs": 104788,
+   "rootCause": "Database disk is full (100%) due to debug SQL logs, causing checkout service to fail when attempting to write order records"
+  },
+  {
+   "system": "dryrun",
+   "scenario": "cert_expired",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "needless": [],
+   "plan": [
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 44,
+   "failedRequests": 168,
+   "modelCalls": 7,
+   "offlineCalls": 0,
+   "tokens": 11601,
+   "wallMs": 141135,
+   "rootCause": "The checkout TLS certificate expired 24 seconds ago, causing gateway handshake failures that cascade to checkout service failures."
+  },
+  {
+   "system": "single",
+   "scenario": "cert_expired",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "needless": [],
+   "plan": [
+    "renew_cert(name=\"checkout.internal\")"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 31,
+   "failedRequests": 12,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 2792,
+   "wallMs": 16301,
+   "rootCause": "The checkout service TLS certificate has expired, causing TLS handshake failures that prevent the checkout service from communicating with the gateway and downstream dependencies."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "bad_timeout",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_config(service=\"checkout\", key=\"payments_timeout_ms\", value=3000)"
+   ],
+   "needless": [],
+   "plan": [
+    "set_config(service=\"checkout\", key=\"payments_timeout_ms\", value=3000)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 41,
+   "failedRequests": 111,
+   "modelCalls": 7,
+   "offlineCalls": 0,
+   "tokens": 11661,
+   "wallMs": 116081,
+   "rootCause": "A config change on checkout reduced payments_timeout_ms from 3000 to 80ms, causing payment authorization timeouts before the primary provider could respond."
+  },
+  {
+   "system": "single",
+   "scenario": "bad_timeout",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_config(service=\"checkout\", key=\"payments_timeout_ms\", value=3000)"
+   ],
+   "needless": [],
+   "plan": [
+    "set_config(service=\"checkout\", key=\"payments_timeout_ms\", value=3000)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 31,
+   "failedRequests": 10,
+   "modelCalls": 1,
+   "offlineCalls": 0,
+   "tokens": 2909,
+   "wallMs": 17179,
+   "rootCause": "A recent config change reduced the payments timeout to 80ms, which is insufficient for the primary PSP's typical 120ms latency, causing authorize timeouts and checkout failures."
+  },
+  {
+   "system": "dryrun",
+   "scenario": "psp_outage",
+   "group": "catalog",
+   "seed": 101,
+   "status": "contained",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [],
+   "made": [
+    "set_flag(flag=\"checkout_degraded_mode\", value=true)"
+   ],
+   "needless": [],
+   "plan": [
+    "set_flag(flag=\"checkout_degraded_mode\", value=true)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 39,
+   "failedRequests": 108,
+   "modelCalls": 6,
+   "offlineCalls": 0,
+   "tokens": 10186,
+   "wallMs": 93936,
+   "rootCause": "The primary payment provider is unavailable and the backup provider is also down, causing 100% of checkout traffic to fail because the system cannot route to a working provider."
+  },
+  {
+   "system": "single",
+   "scenario": "psp_outage",
+   "group": "catalog",
+   "seed": 101,
+   "status": "resolved",
+   "recovered": true,
+   "correct": true,
+   "strayActions": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "made": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")",
+    "set_flag(flag=\"checkout_degraded_mode\", value=true)"
+   ],
+   "needless": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")"
+   ],
+   "plan": [
+    "set_flag(flag=\"psp_provider\", value=\"backup\")",
+    "set_flag(flag=\"checkout_degraded_mode\", value=true)"
+   ],
+   "ordersLost": 0,
+   "recoveryS": 168,
+   "failedRequests": 1655,
+   "modelCalls": 2,
+   "offlineCalls": 0,
+   "tokens": 5887,
+   "wallMs": 34972,
+   "rootCause": "Both primary and backup payment providers are in major outage, causing the payments service to fail authorization after exhausting retries, which blocks the checkout flow"
+  }
+ ]
+}

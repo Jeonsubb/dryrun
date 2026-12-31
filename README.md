@@ -1,5 +1,7 @@
 # Dryrun
 
+[![ci](https://github.com/Jeonsubb/dryrun/actions/workflows/ci.yml/badge.svg)](https://github.com/Jeonsubb/dryrun/actions/workflows/ci.yml)
+
 On-call agents that try every fix on a copy of production before they touch production.
 
 **[Try it in your browser](https://jeonsubb.github.io/dryrun/)**, nothing to install, no account, no key.
@@ -67,6 +69,20 @@ Your agent gets a private store with something broken in it, the read tools, `re
 ![An outside agent wants to switch the payment provider. Dryrun rehearsed five plans on copies of the store and asks a person before applying the one that held.](docs/img/approval.jpg)
 
 We gave six incidents to an agent (Claude Opus 5.6) that had never seen this code. It recovered all six. In one of them the rehearsal was wrong on purpose: the agent saw production drift away from the prediction, took its change back and fixed it another way. Six incidents are an example, not a benchmark. The complete transcripts are in [docs/eval/outside-agent](docs/eval/outside-agent).
+
+## Does the rehearsal help?
+
+The same model, Qwen3.5 9B, got the same 23 incidents twice: as a single agent that sees the output of all tools, changes production and looks again, up to three times, and inside Dryrun with nobody to ask. The score comes from the store ten minutes later, not from what the agent says about itself.
+
+| | Single agent | Dryrun |
+| --- | --- | --- |
+| Recovered, 13 incidents with one fault | 12 | 13 |
+| Recovered, 6 with a harmless change right before the fault | 4 | 6 |
+| Recovered, 4 with two faults at once | 3 | 4 |
+| Needless changes to production | 8, in 5 incidents | 0 |
+| Model calls per incident, median | 1 | 7 |
+
+Once the single agent deleted old logs from a full disk, saw the alerts clear and reported success. Four minutes later the disk was full again. Dryrun had seen that on the copy. Where one fault has one obvious fix, the single agent is just as right with a seventh of the calls. It is one run per incident, on faults we wrote ourselves: [every run, and what this does not show](docs/eval/agents.md).
 
 ## How wrong can the copy be?
 
