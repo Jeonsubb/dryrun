@@ -8,7 +8,7 @@ import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import type { JournalStore } from '../runtime/journal.js';
 import type { LlmRouter } from '../runtime/llm/router.js';
-import { MODES } from '../runtime/policy.js';
+import { MODES, PARTS } from '../runtime/policy.js';
 import { checkRecord, forge, whatIf } from '../runtime/record.js';
 import { ACTIONS, PROPOSABLE } from '../world/actions.js';
 import { FAULTS, FAULT_BY_ID } from '../world/faults.js';
@@ -77,6 +77,7 @@ export function createApp({ journal, router, sessions, about, extend }: AppParts
       recording: router.recording,
       ...about,
       modes: MODES,
+      parts: PARTS,
       faults: FAULTS.map((f) => ({ id: f.id, title: f.title, blurb: f.blurb, group: f.group })),
       chaos: CHAOS_KINDS,
       scenarios: SCENARIOS,
@@ -169,6 +170,15 @@ export function createApp({ journal, router, sessions, about, extend }: AppParts
     const b = await body(c, z.object({ mode: z.enum(MODES as [string, ...string[]]) }));
     if (!b) return c.json({ error: 'unknown mode' }, 400);
     s.setMode(b.mode as (typeof MODES)[number]);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/sessions/:sid/ask', async (c) => {
+    const s = withSession(c.req.param('sid'));
+    if (!s) return c.json(gone, 404);
+    const b = await body(c, z.object({ parts: z.array(z.enum(PARTS)).max(PARTS.length) }));
+    if (!b) return c.json({ error: 'unknown part of the store' }, 400);
+    s.ask = [...new Set(b.parts)];
     return c.json({ ok: true });
   });
 

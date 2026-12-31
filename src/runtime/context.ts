@@ -17,7 +17,7 @@ import { parseWith } from './llm/json.js';
 import type { ChaosCounters, LlmRouter, RunBudget } from './llm/router.js';
 import type { LlmAttempt, LlmRequest, LlmResult, LlmTask } from './llm/types.js';
 import type { RunbookMemory } from './memory.js';
-import type { Mode } from './policy.js';
+import type { Mode, Part } from './policy.js';
 import type { Snapshot } from './record.js';
 import { rehearse, type RehearsalOptions, type RehearsalReport } from './rehearsal.js';
 import { ToolRunner, type ToolChaos, type ToolOutcome } from './tools.js';
@@ -83,6 +83,8 @@ export interface RunDeps {
   approvals: ApprovalBroker;
   memory: RunbookMemory;
   mode: () => Mode;
+  /** Parts of the system about which a person wants to be asked every time. */
+  ask?: () => Part[];
   onEvent?: (ev: JournalEvent) => void;
   limits?: Partial<RunBudget>;
   /** Skip the providers for this run (offline rule planner only). */

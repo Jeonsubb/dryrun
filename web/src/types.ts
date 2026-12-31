@@ -20,6 +20,8 @@ export interface Event {
 export interface EnvState {
   t: number;
   mode: Mode;
+  /** Parts of the store about which the visitor wants to be asked every time. */
+  ask: string[];
   speed: number;
   services: { id: string; version: string; replicas: number; status: string; memPct: number; readyPct: number }[];
   endpoints: Record<string, { rps: number; ok: number; p95: number }>;
@@ -94,6 +96,8 @@ export interface Meta {
   faults: { id: string; title: string; blurb: string; group: string }[];
   chaos: { id: string; title: string; blurb: string }[];
   scenarios: { id: string; title: string; blurb: string }[];
+  /** Parts of the store that can be reserved for a person. */
+  parts: string[];
   objectives: { id: string; title: string; severity: string; series: string; op: '<' | '>'; threshold: number }[];
 }
 

@@ -87,6 +87,18 @@ export function Controls({ api }: { api: Api }) {
           ))}
         </div>
         <p className="hint">{mode?.blurb}</p>
+        {env && env.mode !== 'observe' && (
+          <>
+            <p className="hint">Always ask me about</p>
+            <div className="parts" role="group" aria-label="Always ask me about">
+              {state.meta?.parts.map((p) => (
+                <button key={p} aria-pressed={env.ask.includes(p)} disabled={!live} onClick={() => act('ask', '/ask', { parts: env.ask.includes(p) ? env.ask.filter((x) => x !== p) : [...env.ask, p] })}>
+                  {p}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </section>
 
       <details>

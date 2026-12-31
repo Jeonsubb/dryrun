@@ -30,7 +30,7 @@ import {
 import { RunCancelled, RunContext, RuntimeCrash, type RunDeps } from './context.js';
 import type { JournalEvent } from './journal.js';
 import { bindPlan } from './memory.js';
-import { decide, type Mode, type PolicyDecision } from './policy.js';
+import { decide, type Mode, type Part, type PolicyDecision } from './policy.js';
 import { bestPartial, planKey, saferFirst, type BranchResult, type RehearsalReport } from './rehearsal.js';
 
 export type RunStatus = 'resolved' | 'contained' | 'recommended' | 'escalated';
@@ -333,8 +333,11 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
     let approved: BranchResult | null = null;
     for (let k = 0; k < offers.length; k++) {
       const offer = offers[k]!;
-      const { mode, ...decision }: PolicyDecision & { mode: Mode } = await ctx.step(`gate:${attempt}:${k}`, () => ({ ...decide(offer, ctx.deps.mode()), mode: ctx.deps.mode() }));
-      phase(`gate:${attempt}:${k}`, 'gate', `${offer.label}: ${decision.decision.replace('_', ' ')}`, { plan: offer.label, actions: offer.plan, decision: decision.decision, mode, tier: decision.tier, reasons: decision.reasons, verdict: offer.verdict });
+      const { mode, ask, ...decision }: PolicyDecision & { mode: Mode; ask: Part[] } = await ctx.step(`gate:${attempt}:${k}`, () => {
+        const rules = { mode: ctx.deps.mode(), ask: ctx.deps.ask?.() ?? [] };
+        return { ...decide(offer, rules.mode, rules.ask), ...rules };
+      });
+      phase(`gate:${attempt}:${k}`, 'gate', `${offer.label}: ${decision.decision.replace('_', ' ')}`, { plan: offer.label, actions: offer.plan, decision: decision.decision, mode, ask, tier: decision.tier, reasons: decision.reasons, verdict: offer.verdict });
       if (decision.decision === 'deny') continue;
       picked = offer;
       predicted = offer.timeToRecoverS;

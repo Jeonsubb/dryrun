@@ -11,7 +11,7 @@
  */
 import type { RunContext } from '../runtime/context.js';
 import type { RunOutcome } from '../runtime/orchestrator.js';
-import { decide, type Mode } from '../runtime/policy.js';
+import { decide, type Mode, type Part } from '../runtime/policy.js';
 import { planKey, saferFirst, type BranchResult, type RehearsalReport } from '../runtime/rehearsal.js';
 import { ActionError, actionKey, applyAction, describeAction, type ActionCall, type ApplyResult } from '../world/actions.js';
 import { FAULT_BY_ID } from '../world/faults.js';
@@ -43,9 +43,9 @@ interface Applied {
 const title = (id: string) => ALERT_RULES.find((r) => r.id === id)?.title ?? id;
 
 /** What the agent gets to see of a rehearsed plan. */
-function digest(b: BranchResult, mode: Mode): Record<string, unknown> {
+function digest(b: BranchResult, mode: Mode, ask: Part[]): Record<string, unknown> {
   if (b.verdict === 'invalid') return { actions: b.plan, result: b.verdict, error: b.error };
-  const gate = decide(b, mode);
+  const gate = decide(b, mode, ask);
   return {
     actions: b.plan,
     result: b.verdict,
@@ -95,7 +95,7 @@ export class OutsideIncident {
 
   rehearse(plans: ActionCall[][]): Record<string, unknown> {
     const report = this.run(plans, `outside:${++this.n}`);
-    const mode = this.ctx.deps.mode();
+    const { mode, ask } = this.rules();
     const mine = report.branches.filter((b) => b.origin === 'proposed');
     const added = report.branches.filter((b) => b.origin !== 'proposed');
     const useful = added
@@ -105,7 +105,7 @@ export class OutsideIncident {
     // Every step of the best plan is needed: the rehearsal drops the ones that are not.
     const inBest = (b: BranchResult) =>
       !!report.chosen && b.plan.length < report.chosen.plan.length && b.plan.every((c) => report.chosen!.plan.some((x) => actionKey(x) === actionKey(c)));
-    const show = (b: BranchResult) => ({ ...digest(b, mode), ...(b.verdict !== 'fixes' && inBest(b) ? { but: 'the best plan needs this step together with others' } : {}) });
+    const show = (b: BranchResult) => ({ ...digest(b, mode, ask), ...(b.verdict !== 'fixes' && inBest(b) ? { but: 'the best plan needs this step together with others' } : {}) });
     return {
       copies_run: report.rehearsals,
       simulated_minutes: HORIZON_S / 60,
@@ -114,7 +114,7 @@ export class OutsideIncident {
       ...(added.length > 0
         ? {
             variations_tried: `${added.length} more made from your actions (each one alone, combined, or with steps left out). ${useful.length > 0 ? 'These fix it:' : mine.some((b) => b.verdict === 'fixes') ? 'None is better than yours.' : 'None of them fixes it either.'}`,
-            ...(useful.length > 0 ? { variations: useful.map((b) => digest(b, mode)) } : {}),
+            ...(useful.length > 0 ? { variations: useful.map((b) => digest(b, mode, ask)) } : {}),
           }
         : {}),
       best: report.chosen ? report.chosen.plan : null,
@@ -122,6 +122,10 @@ export class OutsideIncident {
         ? 'best = lowest risk first, then reversible, then fewest steps, then fastest. Copies differ from the store in traffic and speed only, so check recovery_status after applying.'
         : 'Nothing here fixes the incident. Look for another cause, or call in a person.',
     };
+  }
+
+  private rules(): { mode: Mode; ask: Part[] } {
+    return { mode: this.ctx.deps.mode(), ask: this.ctx.deps.ask?.() ?? [] };
   }
 
   private run(plans: ActionCall[][], key: string): RehearsalReport {
@@ -140,9 +144,10 @@ export class OutsideIncident {
     if (!this.waiting || this.waiting.key !== key) {
       const report = this.run([plan], `gate:${++this.n}`);
       const b = report.branches.find((x) => planKey(x.plan) === key)!;
-      const d = decide(b, ctx.deps.mode());
-      ctx.emit('phase', { phase: 'gate', title: `${b.label}: ${d.decision.replace('_', ' ')}`, plan: b.label, actions: b.plan, decision: d.decision, mode: ctx.deps.mode(), tier: d.tier, reasons: d.reasons, verdict: b.verdict });
-      if (d.decision === 'deny' || d.decision === 'recommend_only') return { applied: false, refused_because: d.reasons, rehearsal: digest(b, ctx.deps.mode()) };
+      const { mode, ask } = this.rules();
+      const d = decide(b, mode, ask);
+      ctx.emit('phase', { phase: 'gate', title: `${b.label}: ${d.decision.replace('_', ' ')}`, plan: b.label, actions: b.plan, decision: d.decision, mode, ask, tier: d.tier, reasons: d.reasons, verdict: b.verdict });
+      if (d.decision === 'deny' || d.decision === 'recommend_only') return { applied: false, refused_because: d.reasons, rehearsal: digest(b, mode, ask) };
       if (d.decision === 'auto') return this.commit(plan, b);
       this.waiting = {
         key,
@@ -161,7 +166,7 @@ export class OutsideIncident {
     const report = this.run([plan], ctx.world.t - rehearsedAt > STALE_AFTER_S ? `recheck:${this.n}` : `gate:approved:${this.n}`);
     const again = report.branches.find((x) => planKey(x.plan) === key)!;
     if (again.verdict !== 'fixes' && again.verdict !== 'improves' && again.verdict !== 'relapses')
-      return { applied: false, refused_because: ['the store moved on while the approval was pending, and the plan no longer works'], rehearsal: digest(again, ctx.deps.mode()) };
+      return { applied: false, refused_because: ['the store moved on while the approval was pending, and the plan no longer works'], rehearsal: digest(again, this.rules().mode, this.rules().ask) };
     return { ...this.commit(plan, again), approved_by: answer.by, approved_after_s_of_your_time: Math.round((Date.now() - askedMs) / 1000) };
   }
 

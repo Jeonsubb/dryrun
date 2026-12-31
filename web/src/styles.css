@@ -76,6 +76,10 @@ main { padding: 1.25rem 1.5rem 3rem; min-width: 0; }
 .segmented button:last-child { border-radius: 0 3px 3px 0; }
 .segmented button[aria-checked='true'] { background: var(--ink); border-color: var(--ink); color: #fff; position: relative; }
 .hint { color: var(--soft); font-size: 0.87rem; margin-top: 0.4rem; min-height: 2.6em; }
+.hint + .hint { min-height: 0; margin-top: 0.5rem; }
+.parts { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.35rem; }
+.parts button { padding: 0.2rem 0.55rem; font-size: 0.82rem; }
+.parts button[aria-pressed='true'] { background: var(--ask-bg); border-color: #d9b665; }
 .controls summary { cursor: pointer; font-weight: 600; }
 .controls details { border-top: 1px solid var(--line); padding-top: 0.9rem; }
 .plain { margin-top: 0.4rem; }

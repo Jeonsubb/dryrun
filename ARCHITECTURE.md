@@ -79,6 +79,7 @@ A rehearsal is capped at 40 copies plus the deliberately wrong ones and takes ab
 | Tier 2: wider effect or not reversible | recommended | asks | applied |
 | Tier 3: destroys data | recommended | asks | asks |
 | Stopgap, partial fix, over 16 added servers, fails on a wrong copy | recommended | asks | asks |
+| Touches a part you reserved: checkout, payments, catalog, orders or the database | recommended | asks | asks |
 
 A plan can work and still leave something broken: when payments move to the other provider, the first one still rejects our key. Such a plan is marked wherever it is shown, the person who is asked is told, and the repair ends up in the review as open work.
 

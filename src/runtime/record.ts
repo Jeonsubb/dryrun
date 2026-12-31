@@ -16,7 +16,7 @@
 import { actionKey, describeAction, type ActionCall } from '../world/actions.js';
 import type { World } from '../world/world.js';
 import type { JournalEvent, RunRecord } from './journal.js';
-import { decide, type Decision, type Mode } from './policy.js';
+import { decide, type Decision, type Mode, type Part } from './policy.js';
 import { planKey, rehearse, type BranchResult, type RehearsalOptions, type RehearsalReport } from './rehearsal.js';
 import { canonical, FIRST, seal } from './seal.js';
 
@@ -68,7 +68,7 @@ export function checkRecord({ events }: IncidentRecord): RecordCheck {
   const changes: RecordCheck['changes'] = [];
   const snapshots = new Map<string, Snapshot>();
   const told: Told[] = [];
-  let gate: { actions: ActionCall[]; decision: Decision; mode: Mode; branch: BranchResult | undefined } | null = null;
+  let gate: { actions: ActionCall[]; decision: Decision; mode: Mode; ask: Part[]; branch: BranchResult | undefined } | null = null;
   let person: { actions: ActionCall[]; by: string } | null = null;
 
   for (const e of events) {
@@ -89,7 +89,7 @@ export function checkRecord({ events }: IncidentRecord): RecordCheck {
     if (e.type === 'phase' && d.decision) {
       const key = planKey(d.actions);
       const branch = [...told].reverse().flatMap((r) => r.branches).find((b) => planKey(b.plan) === key);
-      gate = { actions: d.actions, decision: d.decision, mode: d.mode, branch };
+      gate = { actions: d.actions, decision: d.decision, mode: d.mode, ask: d.ask, branch };
       person = null;
     }
     if (e.type === 'approval' && d.state === 'approved') person = { actions: d.actions, by: d.by };
@@ -100,7 +100,7 @@ export function checkRecord({ events }: IncidentRecord): RecordCheck {
       if (!gate || !part(gate.actions)) no('no decision about this change');
       else if (!gate.branch) no('this plan was never rehearsed');
       else {
-        const should = decide(gate.branch, gate.mode).decision;
+        const should = decide(gate.branch, gate.mode, gate.ask).decision;
         if (should !== gate.decision) no(`the policy says "${should.replace('_', ' ')}", the record says "${gate.decision.replace('_', ' ')}"`);
         else if (should === 'auto') changes.push({ what, allowedBy: 'policy' });
         else if (should === 'needs_approval' && person && part(person.actions)) changes.push({ what, allowedBy: 'person', by: person.by });

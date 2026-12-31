@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { openAiCompatible, pickModel } from '../src/runtime/llm/providers.js';
-import { applyAction, ActionError } from '../src/world/actions.js';
+import { applyAction, ActionError, PROPOSABLE, type ActionCall } from '../src/world/actions.js';
 import { forkForRehearsal, forkWorld, advance, health } from '../src/world/world.js';
 import { goesAround, planKey, rehearse, TRIED_PART } from '../src/runtime/rehearsal.js';
-import { decide } from '../src/runtime/policy.js';
+import { decide, touches } from '../src/runtime/policy.js';
 import { redactInjection, sanitize, ToolRunner } from '../src/runtime/tools.js';
 import { citedByName, matchEvidence, newChaos } from '../src/runtime/context.js';
 import { extractJson, parseWith } from '../src/runtime/llm/json.js';
@@ -309,10 +309,30 @@ describe('policy gate', () => {
   it('denies anything that loses orders, in every mode', () => {
     const lossy = { ...branch('truncate_queue'), verdict: 'unsafe' as const, ordersLost: 12 };
     for (const mode of ['observe', 'supervised', 'autonomous'] as const) expect(decide(lossy, mode).decision).toBe('deny');
+    expect(decide(lossy, 'autonomous', ['orders']).decision).toBe('deny');
   });
 
   it('always asks a human for tier 3', () => {
     expect(decide({ ...branch('set_flag'), maxTier: 3 }, 'autonomous').decision).toBe('needs_approval');
+  });
+
+  it('asks about the parts a person reserved, whatever the mode, and about nothing else', () => {
+    const reserved = decide(branch('set_flag'), 'autonomous', ['payments']);
+    expect(reserved.decision).toBe('needs_approval');
+    expect(reserved.reasons).toContain('it touches payments, where a person always decides');
+    expect(decide(branch('set_flag'), 'autonomous', ['catalog', 'orders']).decision).toBe('auto');
+    expect(decide(branch('set_flag'), 'observe', ['payments']).decision).toBe('recommend_only');
+    // Every action an agent can propose belongs to a part, except what only concerns the gateway.
+    const examples: ActionCall[] = [
+      { name: 'rollback_deploy', args: { service: 'catalog' } },
+      { name: 'restart_service', args: { service: 'fulfillment' } },
+      { name: 'scale_service', args: { service: 'payments', replicas: 4 } },
+      { name: 'set_config', args: { service: 'checkout', key: 'payments_timeout_ms', value: 3000 } },
+      ...['psp_provider', 'checkout_degraded_mode', 'search_v2', 'debug_sql_logging'].map((flag) => ({ name: 'set_flag', args: { flag, value: true } })),
+      ...['quarantine_message', 'renew_cert', 'rotate_secret', 'create_index', 'purge_logs', 'truncate_queue'].map((name) => ({ name, args: {} })),
+    ];
+    for (const c of examples) expect([c, touches([c]).length > 0]).toEqual([c, true]);
+    expect(new Set(examples.map((c) => c.name))).toEqual(new Set(PROPOSABLE));
   });
 });
 

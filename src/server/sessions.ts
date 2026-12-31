@@ -14,7 +14,7 @@ import type { JournalEvent, JournalStore, RunbookRecord } from '../runtime/journ
 import type { LlmRouter } from '../runtime/llm/router.js';
 import { RunbookMemory } from '../runtime/memory.js';
 import { runStats, superviseRun, type RunOutcome, type RunStats } from '../runtime/orchestrator.js';
-import type { Mode } from '../runtime/policy.js';
+import type { Mode, Part } from '../runtime/policy.js';
 import { every } from '../runtime/timers.js';
 import { describeAction, type ActionCall } from '../world/actions.js';
 import { FAULT_BY_ID, injectFault, setLogInjection } from '../world/faults.js';
@@ -157,6 +157,8 @@ export class Session {
   lastSeenAt = Date.now();
   world: World;
   mode: Mode = 'supervised';
+  /** Parts of the store about which the visitor wants to be asked every time. */
+  ask: Part[] = [];
   chaos: ChaosState = newChaos();
   speed = DEFAULT_SPEED;
   autoRespond = true;
@@ -262,6 +264,7 @@ export class Session {
     return {
       t: w.t,
       mode: this.mode,
+      ask: this.ask,
       speed: this.speed,
       services: SERVICE_IDS.map((id) => {
         const s = w.services[id];
@@ -522,6 +525,7 @@ export class Session {
       approvals: this.approvals(),
       memory: this.memory,
       mode: () => this.mode,
+      ask: () => this.ask,
       signal: run.signal,
       limits: { maxCalls: this.limits.runCalls, maxTokens: this.limits.runTokens },
       onEvent: (ev) => {

@@ -111,6 +111,18 @@ describe('MCP endpoint', () => {
     expect(check(s)).toMatchObject({ ok: true, changes: [{ allowedBy: 'person', by: 'the operator' }] });
   });
 
+  it('waits for a person in a part of the store that person reserved, although the change is small', async () => {
+    const { tool, open, check } = client();
+    const { storefront, s } = await open('bad_deploy');
+    s.ask = ['checkout'];
+    expect((await tool('rehearse', { storefront, plans: [{ actions: rollback }] })).structuredContent.your_plans[0].if_you_apply_it).toContain('waits for a person: it touches checkout');
+    const first = (await tool('apply_plan', { storefront, actions: rollback, cause: 'x' })).structuredContent;
+    expect(first).toMatchObject({ applied: false });
+    s.answer(s.pending!.id, true, 'the operator');
+    expect((await tool('apply_plan', { storefront, actions: rollback, cause: 'x' })).structuredContent.applied).toBe(true);
+    expect(check(s)).toMatchObject({ ok: true, changes: [{ allowedBy: 'person', by: 'the operator' }] });
+  });
+
   it('takes a change back when the store does something no copy showed', async () => {
     const { tool, open } = client();
     const { storefront, s } = await open('bad_deploy');
