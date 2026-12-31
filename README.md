@@ -4,7 +4,7 @@
 
 On-call agents that try every fix on a copy of production before they touch production.
 
-**[Try it in your browser](https://jeonsubb.github.io/dryrun/)**, nothing to install, no account, no key.
+**[Try it in your browser](https://jeonsubb.github.io/dryrun/)**, nothing to install, no account, no key. Or [watch the video](https://youtu.be/q-bhnRTO6BQ), 4:41.
 
 ![One incident in the console. The agents proposed seven plans. On copies of the store six of them did not hold: more servers changed nothing, a bigger connection pool broke again after 41 seconds. Rolling back the release did.](docs/img/six-of-seven.jpg)
 
@@ -82,7 +82,7 @@ The same model, Qwen3.5 9B, got the same 23 incidents twice: as a single agent t
 | Needless changes to production | 8, in 5 incidents | 0 |
 | Model calls per incident, median | 1 | 7 |
 
-Once the single agent deleted old logs from a full disk, saw the alerts clear and reported success. Four minutes later the disk was full again. A rehearsal looks eight minutes ahead, so it sees that before production does. Where one fault has one obvious fix, the single agent is just as right with a seventh of the calls. It is one run per incident, on faults we wrote ourselves: [every run, and what this does not show](docs/eval/agents.md).
+Once the single agent deleted old logs from a full disk, saw the alerts clear and reported success. Four minutes later the disk was full again. A rehearsal looks eight minutes ahead, so it sees that before production does. Where one fault has one obvious fix, the single agent is just as right with a seventh of the calls. It is one run per incident, on faults we wrote ourselves, and in 3 of the 46 runs one answer came from the rules, because the model's was late or could not be read: [every run, and what this does not show](docs/eval/agents.md).
 
 ## How wrong can the copy be?
 
