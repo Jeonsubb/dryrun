@@ -2,7 +2,9 @@
 
 On-call agents that try every fix on a copy of production before they touch production.
 
-![An outside agent wants to switch the payment provider. Dryrun rehearsed five plans on copies of the store and asks a person before applying the one that held.](docs/img/approval.jpg)
+**[Try it in your browser](https://jeonsubb.github.io/dryrun/)**, nothing to install, no account, no key.
+
+![One incident in the console. The agents proposed seven plans. On copies of the store six of them did not hold: more servers changed nothing, a bigger connection pool broke again after 41 seconds. Rolling back the release did.](docs/img/six-of-seven.jpg)
 
 An AI agent can read logs and suggest a fix. What it cannot do is know whether the fix will hold, and it sounds equally sure either way. That is fine for a chat and a problem for a tool that is allowed to change production.
 
@@ -14,19 +16,23 @@ Dryrun does not ask the model to be sure. The agents investigate and propose sev
 
 ## Try it
 
+**In your browser: [jeonsubb.github.io/dryrun](https://jeonsubb.github.io/dryrun/).** There is no server behind that page. The whole program runs in your tab, and nobody else can break your store. Press one of the buttons under **Start here**. If you have two minutes, take these:
+
+1. **A restart that only looks like a fix.** Watch the comparison table: the restart is green for a while, then red again.
+2. **The rehearsal turns out to be wrong.** Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way.
+3. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
+
+What the agents say in these situations was recorded with Qwen3.5 9B, an open model that ran on a laptop. The recording holds the model's answers and nothing else: the store, the tools, the rehearsals, the policy, the checks and the recovery are computed while you watch. When you go off the recorded path, a rule planner answers and the trace says so. With **Connect a live model** your own key answers instead, from any OpenAI-compatible provider. It stays in the memory of your tab. Without a key you can also let a small model run on your graphics card, in the same tab, and then not even a prompt leaves your machine.
+
+**On your machine:**
+
 ```sh
 npm install
 npm run build
 npm start          # http://localhost:8787
 ```
 
-Node 22.13 or newer. No database to set up, no key needed to look around: without a model key a rule planner answers for the agents, and the console says so. For the real thing copy `.env.example` to `.env`, add a key for any provider listed there, and start with `node --env-file=.env dist/server/index.js`.
-
-In the console, press one of the five buttons under **Start here**. If you have two minutes, take these:
-
-1. **A restart that only looks like a fix.** Watch the comparison table: the restart is green for a while, then red again.
-2. **The rehearsal turns out to be wrong.** Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way.
-3. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
+Node 22.13 or newer, no database to set up. Without a key it plays the same recordings. For live agents copy `.env.example` to `.env`, add a key for any provider listed there, and start with `node --env-file=.env dist/server/index.js`. This is also the version with the MCP server and the journal on disk.
 
 To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU and about 300 MB of memory, no database and no volume. Without a volume the journal starts empty after a new deployment.
 
@@ -47,6 +53,8 @@ Dryrun is also an MCP server. Point any MCP client at `/mcp`:
 ```
 
 Your agent gets a private store with something broken in it, the read tools, `rehearse`, `apply_plan`, `recovery_status` and `undo_change`. It can propose anything. It cannot skip the rehearsal and it cannot approve its own risky plans.
+
+![An outside agent wants to switch the payment provider. Dryrun rehearsed five plans on copies of the store and asks a person before applying the one that held.](docs/img/approval.jpg)
 
 We gave six incidents to an agent (Claude Opus 5.6) that had never seen this code. It recovered all six. In one of them the rehearsal was wrong on purpose: the agent saw production drift away from the prediction, took its change back and fixed it another way. Six incidents are an example, not a benchmark. The complete transcripts are in [docs/eval/outside-agent](docs/eval/outside-agent).
 
@@ -85,7 +93,7 @@ Then it applies the rollback to the running shop, which was healthy again after 
 ## Tests
 
 ```sh
-npm test           # simulator, rehearsal, policy, router, crash recovery, attacks, MCP, live copies
+npm test           # simulator, rehearsal, policy, router, crash recovery, attacks, recordings, MCP, live copies
 npm run typecheck
 ```
 
@@ -95,10 +103,11 @@ npm run typecheck
 | --- | --- |
 | `src/runtime` | Agents, orchestrator, journal, rehearsal, policy, model router, tool layer |
 | `src/world` | The simulated storefront: state, faults, actions, read tools |
-| `src/server` | HTTP API, event stream, sessions, MCP |
+| `src/server` | HTTP API, event stream, sessions, MCP. `app.ts` runs in Node and in a browser tab |
 | `src/live` | The same rehearsal on real processes: shop, traffic, copies |
 | `src/eval` | Experiments |
-| `web` | The console (React) |
+| `web` | The console (React), and the worker that hosts the server in a tab |
+| `recorded` | What the model answered in the five situations, by hash of the prompt |
 | `docs/eval`, `docs/live` | Results with raw data |
 
 ## Related work
@@ -119,6 +128,6 @@ npm run typecheck
 
 Everything in this repository was written in December 2026 for the Zyrelyx Global AI Hackathon.
 
-Libraries: [Hono](https://hono.dev) (MIT), [zod](https://zod.dev) (MIT), [React](https://react.dev) (MIT), [Vite](https://vite.dev) (MIT), [TypeScript](https://www.typescriptlang.org) (Apache 2.0), [tsx](https://tsx.is) (MIT), [Vitest](https://vitest.dev) (MIT). Typeface: [IBM Plex](https://github.com/IBM/plex) (OFL 1.1). Models: any provider in `.env.example`, through its public API. AI coding tool: Claude.
+Libraries: [Hono](https://hono.dev) (MIT), [zod](https://zod.dev) (MIT), [React](https://react.dev) (MIT), [Vite](https://vite.dev) (MIT), [TypeScript](https://www.typescriptlang.org) (Apache 2.0), [tsx](https://tsx.is) (MIT), [Vitest](https://vitest.dev) (MIT). Typeface: [IBM Plex](https://github.com/IBM/plex) (OFL 1.1). Models: [Qwen3.5 9B](https://huggingface.co/Qwen) for the recordings, run locally with [WebLLM](https://github.com/mlc-ai/web-llm) (Apache 2.0). The demo page loads WebLLM from a CDN when you run a model in your tab, and only then. Apart from that any provider in `.env.example`, through its public API. AI coding tool: Claude.
 
 [MIT license](LICENSE)
