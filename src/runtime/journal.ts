@@ -54,7 +54,16 @@ export interface JournalStore {
   saveRunbook(rb: RunbookRecord): void;
   listRunbooks(scope: string): RunbookRecord[];
   deleteRunbooks(scope: string): void;
-  /** Drops runs, their events and runbooks that were last touched before `beforeMs`. */
+  /**
+   * The whole session as it was at one moment, so that a new process can go on from there.
+   * Only a journal that outlives the process has this. In a browser tab there is nothing to outlive.
+   */
+  saveSession?(id: string, atMs: number, active: boolean, state: unknown): void;
+  loadSession?(id: string): unknown;
+  /** Sessions with an incident that was going on when they were last saved. */
+  activeSessions?(): string[];
+  dropSession?(id: string): void;
+  /** Drops runs, their events, saved sessions and runbooks that were last touched before `beforeMs`. */
   purge(beforeMs: number): number;
   close(): void;
 }

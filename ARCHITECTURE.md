@@ -100,7 +100,9 @@ When more than 45 seconds pass between the rehearsal and the approval, the plan 
 
 The runtime can die at any point. Every piece of work with a result goes through `step(key, fn)`, which writes the result to an append-only journal in SQLite. After a crash the supervisor loads the journal and calls `runIncident` again from the top. Finished steps return their recorded result, so no model is asked twice, and the run continues where it stopped.
 
-This covers the agents, not the store. The simulated store lives in the memory of the server, so when the whole server is killed, the incident ends with it. Its journal stays on disk.
+The same goes for the whole server. The store is saved to the same SQLite file before a finished step is written down, never after. A journal that is ahead of the store would claim changes the store does not have. A store that is ahead of the journal is what the idempotency key below is for. The next process picks up every incident that was going on, without waiting for a visitor. [`restart.test.ts`](test/restart.test.ts) copies the file at many moments of an incident and finishes the incident from every copy, with the same changes to production each time. It also does a real `kill -9`.
+
+Two things do not come back. What an outside agent had found out lived in its connection, so it starts a new incident on the same store. And in the browser demo there is no file: when the tab is closed, the store is gone.
 
 The interesting moment is a crash after a change was applied and before that was written down. Every change carries an idempotency key made from the run and the step. The second attempt gets the first result back and nothing is applied twice. The console has a button for exactly this crash.
 
@@ -173,7 +175,7 @@ The first is a list of patterns and the weakest. The design does not depend on i
 | Tool hangs or returns garbage | Three tries with backoff, then a circuit breaker, and the agent is told | `parts`: tool layer |
 | Agent runtime dies | Starts again and resumes from the journal | `incidents`: replays finished steps |
 | Agent runtime dies right after a change | Idempotency key, no second change | `incidents`: does not apply an action twice |
-| The whole server is killed | The incident ends, its journal stays on disk | none |
+| The whole server is killed | The next process loads the store and the journal and goes on | `restart`: kill -9, and a copy of the file at many moments |
 | The rehearsal was wrong | Noticed, undone, another plan | `incidents`: when the rehearsal is wrong |
 | No agent has the right idea | The other steps in the catalog are tried, alone and together, and a person is asked | `incidents`: finds the step no agent proposed |
 | Nothing in the catalog helps | Best partial fix is offered to a person, then escalation | `incidents`: when nothing in the catalog is enough |
@@ -218,14 +220,14 @@ The point is what is missing. `apply_plan` always rehearses first, whether or no
 | --- | --- | --- |
 | Journal, run records | SQLite (WAL) | 24 hours |
 | Runbooks | SQLite, per session | 24 hours |
-| Simulated storefront | Memory, one per visitor | 10 minutes without a visitor |
+| Simulated storefront | Memory, one per visitor, and saved to SQLite before every finished step | 10 minutes without a visitor |
 | Circuit breakers, rate limits, daily token budget | Memory | process |
 
 The storage sits behind the `JournalStore` interface, with a SQLite and an in-memory implementation.
 
 ## Scaling
 
-One process serves the console, the API, the event stream and MCP. Sessions share nothing but the journal file and the model budget, so scaling out means routing by session id and moving `JournalStore` to a shared database. The rehearsal is CPU work: copies of one rehearsal are independent of each other and could go to worker threads. It has not been necessary yet. With twenty visitors at once, each running an incident with the recorded answers, one process with a 400 MB heap resolved all twenty. Half of the clicks were answered within a few milliseconds, the slowest took a third of a second, and the process used about 200 MB of memory (laptop, busy with a model at the same time). To repeat it, start the server with `node --max-old-space-size=400 dist/server/index.js` and run `npm run eval:load`. The output is in [`docs/eval/load.md`](docs/eval/load.md).
+One process serves the console, the API, the event stream and MCP. Sessions share nothing but the journal file and the model budget, so scaling out means routing by session id and moving `JournalStore` to a shared database. The rehearsal is CPU work: copies of one rehearsal are independent of each other and could go to worker threads. It has not been necessary yet. With twenty visitors at once, each running an incident with the recorded answers, one process with a 400 MB heap resolved all twenty. Half of the clicks were answered within a few milliseconds, the slowest took a third of a second, and the memory of the process peaked at 280 MB (laptop, busy with a model at the same time). To repeat it, start the server with `node --max-old-space-size=400 dist/server/index.js` and run `npm run eval:load`. The output is in [`docs/eval/load.md`](docs/eval/load.md).
 
 Limits that keep a public demo alive: 40 sessions, 25 incidents per session, 30 model calls and 120,000 tokens per incident, 4 million tokens per day, 12 new sessions per minute and address. All but the last are environment variables, see [`.env.example`](.env.example).
 

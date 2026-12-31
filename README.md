@@ -39,7 +39,7 @@ npm start          # http://localhost:8787
 
 Node 22.13 or newer, no database to set up. Without a key it plays the same recordings. For live agents copy `.env.example` to `.env`, add a key for any provider listed there, and run `npm start` again. This is also the version with the MCP server and the journal on disk.
 
-To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU, no database and no volume. With twenty visitors at once it used about 200 MB of memory. Without a volume the journal starts empty after a new deployment.
+To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU, no database and no volume. With twenty visitors at once its memory peaked at 280 MB. Without a volume the journal starts empty after a new deployment.
 
 ## How it works
 
@@ -47,7 +47,7 @@ To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU, no databas
 
 Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. When none of them works, the commander sees the results and proposes again, and when that fails too, the rehearsal goes through the rest of the catalog on its own, except restarts and steps that destroy data. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
 
-Everything is journaled, so a run survives a crash of the agent runtime. It starts again, finished steps return what they returned before, and no change is applied twice. Only when the whole server is killed does the incident end with it, because the simulated store lives in its memory. The journal is also a record that can be checked. It holds the state of the store at every rehearsal, so all of them can be run again, and a forged result is found. Download one from the console and try it, or press "Check a forged copy" there.
+Everything is journaled, so a run survives the death of its process. That goes for the agents and for the whole server: after a `kill -9` the next process loads the store and the journal, finished steps return what they returned before, and no change is applied twice. The journal is also a record that can be checked. It holds the state of the store at every rehearsal, so all of them can be run again, and a forged result is found. Download one from the console and try it, or press "Check a forged copy" there.
 
 ```
 $ npm run check -- dryrun-record-forged.json
@@ -123,7 +123,7 @@ Then it applies the rollback to the running shop, which was healthy again after 
 ## Tests
 
 ```sh
-npm test           # simulator, rehearsal, policy, router, crash recovery, attacks, records, recordings, MCP, live copies
+npm test           # simulator, rehearsal, policy, router, crash recovery, kill -9, attacks, records, recordings, MCP, live copies
 npm run typecheck
 ```
 

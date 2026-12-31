@@ -601,6 +601,8 @@ export interface SuperviseHooks {
   /** Real milliseconds to wait before a crashed run is picked up again. */
   restartDelayMs?: number;
   maxRestarts?: number;
+  /** The run was going on in a process that is gone. */
+  fromDisk?: boolean;
 }
 
 /**
@@ -609,13 +611,17 @@ export interface SuperviseHooks {
  */
 export async function superviseRun(runId: string, deps: RunDeps, hooks: SuperviseHooks = {}): Promise<RunOutcome> {
   const maxRestarts = hooks.maxRestarts ?? 5;
-  for (let restart = 0; ; restart++) {
+  if (hooks.fromDisk) {
+    const ev = deps.journal.append(runId, 'runtime', { kind: 'crashed', detail: 'The whole server went down in the middle of this incident. The journal and the last state of the store were on disk.' }, deps.clock.now());
+    deps.onEvent?.(ev);
+  }
+  for (let restart = hooks.fromDisk ? 1 : 0; ; restart++) {
     const ctx = new RunContext(runId, deps);
     try {
       if (restart > 0) {
         ctx.emit('runtime', {
           kind: 'resumed',
-          detail: `A new runtime instance loaded the journal and replayed ${ctx.replayedSteps} finished steps without running them again.`,
+          detail: `A new ${hooks.fromDisk && restart === 1 ? 'process loaded both' : 'runtime instance loaded the journal'} and replayed ${ctx.replayedSteps} finished steps without running them again.`,
           replayedSteps: ctx.replayedSteps,
         });
       }

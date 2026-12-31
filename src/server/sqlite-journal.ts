@@ -47,6 +47,12 @@ export class SqliteJournal implements JournalStore {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (scope, id)
       );
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        saved_at INTEGER NOT NULL,
+        active INTEGER NOT NULL,
+        state TEXT NOT NULL
+      );
     `);
   }
 
@@ -129,7 +135,30 @@ export class SqliteJournal implements JournalStore {
     this.db.prepare('DELETE FROM runbooks WHERE scope = ?').run(scope);
   }
 
+  saveSession(id: string, atMs: number, active: boolean, state: unknown): void {
+    this.db
+      .prepare(
+        `INSERT INTO sessions (id, saved_at, active, state) VALUES (?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET saved_at = excluded.saved_at, active = excluded.active, state = excluded.state`,
+      )
+      .run(id, atMs, active ? 1 : 0, JSON.stringify(state));
+  }
+
+  loadSession(id: string): unknown {
+    const row = this.db.prepare('SELECT state FROM sessions WHERE id = ?').get(id) as { state: string } | undefined;
+    return row ? JSON.parse(row.state) : null;
+  }
+
+  activeSessions(): string[] {
+    return (this.db.prepare('SELECT id FROM sessions WHERE active = 1 ORDER BY saved_at DESC').all() as { id: string }[]).map((r) => r.id);
+  }
+
+  dropSession(id: string): void {
+    this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+  }
+
   purge(beforeMs: number): number {
+    this.db.prepare('DELETE FROM sessions WHERE saved_at < ?').run(beforeMs);
     this.db.prepare('DELETE FROM events WHERE run_id IN (SELECT id FROM runs WHERE created_at < ?)').run(beforeMs);
     const res = this.db.prepare('DELETE FROM runs WHERE created_at < ?').run(beforeMs);
     this.db.prepare('DELETE FROM runbooks WHERE updated_at < ?').run(beforeMs);

@@ -7,6 +7,9 @@
  * waits for a tick. So a situation that is played again goes the same way, to the
  * second, as long as the models give the same answers. The recorded demo relies on it.
  *
+ * With a journal on disk a session outlives its process: the store is saved before every finished
+ * step is written down, and a new process goes on from there.
+ *
  * Nothing here needs Node. The same file runs in a browser (web/src/host.ts).
  */
 import { RunCancelled, RunContext, newChaos, type ApprovalBroker, type ApprovalRequest, type ChaosState, type Clock, type RunDeps } from '../runtime/context.js';
@@ -152,6 +155,24 @@ export const SCENARIOS: { id: string; title: string; blurb: string; faults: stri
   },
 ];
 
+/** What a new process needs to go on with a session. All of it is plain data. */
+export interface SavedSession {
+  id: string;
+  seed: number;
+  world: World;
+  mode: Mode;
+  ask: Part[];
+  chaos: ChaosState;
+  speed: number;
+  autoRespond: boolean;
+  hold: boolean;
+  runs: RunSummary[];
+  active: string | null;
+}
+
+/** Virtual seconds between two saved states while nothing is written down. */
+const SAVE_EVERY_S = 10;
+
 interface ActiveRun {
   id: string;
   signal: { cancelled: boolean };
@@ -159,7 +180,7 @@ interface ActiveRun {
 }
 
 export class Session {
-  readonly id = crypto.randomUUID();
+  readonly id: string;
   readonly createdAt = Date.now();
   lastSeenAt = Date.now();
   world: World;
@@ -187,13 +208,69 @@ export class Session {
     private readonly journal: JournalStore,
     private readonly router: LlmRouter,
     private readonly limits: Limits,
-    /** `manual`: nobody calls `tick` but the owner of the session. */
-    private readonly opts: { manual?: boolean } = {},
+    /** `manual`: nobody calls `tick` but the owner of the session. `saved`: goes on where another process stopped. */
+    private readonly opts: { manual?: boolean; saved?: SavedSession } = {},
   ) {
-    this.seed = 1 + Math.floor(Math.random() * 1e6);
-    this.world = createWorld(this.seed, WARMUP_S);
+    const saved = opts.saved;
+    this.id = saved?.id ?? crypto.randomUUID();
+    this.seed = saved?.seed ?? 1 + Math.floor(Math.random() * 1e6);
+    this.world = saved?.world ?? createWorld(this.seed, WARMUP_S);
     this.memory = new RunbookMemory(journal, this.id);
+    if (saved) {
+      this.mode = saved.mode;
+      this.ask = saved.ask;
+      this.chaos = saved.chaos;
+      this.speed = saved.speed;
+      this.autoRespond = saved.autoRespond;
+      this.hold = saved.hold;
+      this.runs.push(...saved.runs);
+      if (saved.active) this.goOn(saved.active);
+    }
     this.schedule();
+  }
+
+  // --- outliving the process --------------------------------------------------
+
+  /** Writes the session down. About 350 KB and 3 ms, so not at every tick. */
+  private save(): void {
+    if (!this.journal.saveSession || this.closed) return;
+    const active = this.active?.id ?? null;
+    const state: SavedSession = {
+      id: this.id,
+      seed: this.seed,
+      world: this.world,
+      mode: this.mode,
+      ask: this.ask,
+      chaos: this.chaos,
+      speed: this.speed,
+      autoRespond: this.autoRespond,
+      hold: this.hold,
+      runs: this.runs,
+      active,
+    };
+    this.journal.saveSession(this.id, Date.now(), active !== null, state);
+  }
+
+  /** Takes over the run another process was working on. */
+  private goOn(id: string): void {
+    const summary = this.runs.find((r) => r.id === id);
+    if (!summary) return;
+    if (summary.agent) {
+      // What an outside agent had found out lived in its connection. It starts a new incident on the same store.
+      summary.status = 'cancelled';
+      this.journal.updateRun(id, { status: 'cancelled' });
+      return;
+    }
+    const run: ActiveRun = { id, signal: { cancelled: false }, summary };
+    this.active = run;
+    this.supervise(run, true);
+  }
+
+  /** The process is about to end. Nothing is cancelled, the next process goes on from here. */
+  suspend(): void {
+    this.save();
+    this.stopTimer();
+    this.listeners.clear();
   }
 
   // --- time -----------------------------------------------------------------
@@ -223,6 +300,7 @@ export class Session {
       if (this.autoRespond && !this.active && !this.hold && paging.length > 0 && this.listeners.size > 0) this.startRun();
       if (this.pending?.expiresAt && Date.now() > this.pending.expiresAt) this.answer(this.pending.id, false, 'nobody (approval timed out)');
       if (this.world.t % STRIDE === 0) this.broadcast({ kind: 'state', state: this.stateFrame() });
+      if (this.world.t % SAVE_EVERY_S === 0 && (this.active || this.listeners.size > 0)) this.save();
     } catch (e) {
       console.error(`[session ${this.id}] tick failed`, e);
     }
@@ -353,6 +431,7 @@ export class Session {
   inject(faultId: string): void {
     injectFault(this.world, faultId);
     this.hold = false;
+    this.save();
   }
 
   setChaos(kind: ChaosKind): void {
@@ -401,6 +480,7 @@ export class Session {
   setMode(mode: Mode): void {
     this.mode = mode;
     this.hold = false;
+    this.save();
   }
 
   reset(seed = (this.seed += 1)): void {
@@ -408,6 +488,7 @@ export class Session {
     this.world = createWorld(seed, WARMUP_S);
     this.chaos = newChaos();
     this.hold = false;
+    this.save();
     this.broadcast(this.initFrame());
   }
 
@@ -478,8 +559,13 @@ export class Session {
   startRun(): RunSummary | null {
     const run = this.open();
     if (!run) return null;
+    this.supervise(run);
+    return run.summary;
+  }
+
+  private supervise(run: ActiveRun, fromDisk = false): void {
     const { id, summary } = run;
-    superviseRun(id, this.deps(run), { restartDelayMs: 2500 })
+    superviseRun(id, this.deps(run), { restartDelayMs: 2500, fromDisk })
       .then((outcome) => {
         summary.outcome = outcome;
         summary.status = outcome.status;
@@ -493,7 +579,6 @@ export class Session {
         console.error(`[run ${id}] failed`, e);
       })
       .finally(() => this.closeRun(run));
-    return summary;
   }
 
   private open(): ActiveRun | null {
@@ -511,6 +596,7 @@ export class Session {
     this.runs.push(summary);
     if (this.runs.length > 30) this.runs.shift();
     this.journal.createRun({ id, sessionId: this.id, createdAt: summary.startedAt, status: 'running', meta: { mode: this.mode } });
+    this.save();
     this.broadcast({ kind: 'run', run: summary });
     return run;
   }
@@ -518,6 +604,7 @@ export class Session {
   private closeRun(run: ActiveRun): void {
     run.summary.stats = runStats(this.journal.read(run.id));
     if (this.active === run) this.active = null;
+    this.save();
     this.broadcast({ kind: 'run', run: run.summary });
     this.broadcast({ kind: 'runbooks', runbooks: this.runbooks() });
   }
@@ -534,6 +621,7 @@ export class Session {
       mode: () => this.mode,
       ask: () => this.ask,
       signal: run.signal,
+      checkpoint: () => this.save(),
       limits: { maxCalls: this.limits.runCalls, maxTokens: this.limits.runTokens },
       onEvent: (ev) => {
         if (ev.type === 'runtime') this.setStatus(run, (ev.data as { kind: string }).kind === 'crashed' ? 'crashed' : 'running');
@@ -580,8 +668,22 @@ export class SessionManager {
     return s;
   }
 
+  /** Picks up every incident that was going on when the last process ended. Returns how many. */
+  goOn(): number {
+    return (this.journal.activeSessions?.() ?? []).filter((id) => this.restore(id) !== null).length;
+  }
+
+  private restore(id: string): Session | null {
+    if (this.sessions.size >= this.limits.maxSessions) return null;
+    const saved = this.journal.loadSession?.(id) as SavedSession | null | undefined;
+    if (!saved) return null;
+    const s = new Session(this.journal, this.router, this.limits, { saved });
+    this.sessions.set(id, s);
+    return s;
+  }
+
   get(id: string): Session | null {
-    const s = this.sessions.get(id) ?? null;
+    const s = this.sessions.get(id) ?? this.restore(id);
     if (s) s.lastSeenAt = Date.now();
     return s;
   }
@@ -593,13 +695,17 @@ export class SessionManager {
       else if (now - s.lastSeenAt > this.limits.sessionIdleMs) {
         s.close();
         this.sessions.delete(id);
+        this.journal.dropSession?.(id);
       }
     }
   }
 
   closeAll(): void {
     this.stopSweeper();
-    for (const s of this.sessions.values()) s.close();
+    for (const s of this.sessions.values()) {
+      if (this.journal.saveSession) s.suspend();
+      else s.close();
+    }
     this.sessions.clear();
   }
 }

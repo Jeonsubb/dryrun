@@ -57,6 +57,9 @@ const sessions = new SessionManager(journal, router, {
   runTokens: int('RUN_MAX_TOKENS', 120_000),
 });
 
+const resumed = sessions.goOn();
+if (resumed > 0) console.log(`${resumed} incident${resumed === 1 ? ' was' : 's were'} going on when the last process ended. Going on from the journal.`);
+
 const app = createApp({ journal, router, sessions });
 
 if (existsSync(path.join(webDir, 'index.html'))) {

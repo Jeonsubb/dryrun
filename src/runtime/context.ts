@@ -86,6 +86,12 @@ export interface RunDeps {
   /** Parts of the system about which a person wants to be asked every time. */
   ask?: () => Part[];
   onEvent?: (ev: JournalEvent) => void;
+  /**
+   * Saves the store. Called before a finished step is written down, never after: a journal that is
+   * ahead of the store would claim changes the store does not have. The other way round the
+   * idempotency key takes care of it.
+   */
+  checkpoint?: () => void;
   limits?: Partial<RunBudget>;
   /** Skip the providers for this run (offline rule planner only). */
   offlineOnly?: boolean;
@@ -231,6 +237,7 @@ export class RunContext {
       throw new RuntimeCrash('right after it changed production, before that was written down');
     }
     this.memo.set(key, result);
+    this.deps.checkpoint?.();
     this.emit('step.done', { key, result });
     return result;
   }
