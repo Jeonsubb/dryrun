@@ -8,10 +8,9 @@ const MODES: { id: Mode; title: string; blurb: string }[] = [
   { id: 'autonomous', title: 'Autonomous', blurb: 'Asks only before destructive, partial or stopgap plans.' },
 ];
 
-/** On a narrow screen the store is below the buttons, and a press would seem to do nothing. */
+/** On a narrow screen the store is above the buttons, and a press would seem to do nothing. */
 function showStore() {
-  const main = document.querySelector('main');
-  if (main && main.getBoundingClientRect().top > window.innerHeight * 0.5) main.scrollIntoView({ behavior: 'smooth' });
+  if (window.matchMedia('(max-width: 860px)').matches) document.querySelector('main')?.scrollIntoView({ behavior: 'smooth' });
 }
 
 export function Controls({ api }: { api: Api }) {

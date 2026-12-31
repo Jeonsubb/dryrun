@@ -31,7 +31,7 @@ function line(e: Event): { who: string; what: string; right: string; bad: boolea
       return { who: d.agent, what: `${d.tool} ${args}${d.cached ? ' (cached)' : ''}`, right: d.ok ? (d.attempts > 1 ? `${d.attempts} attempts` : '') : 'failed', bad: !d.ok || d.attempts > 1 };
     }
     case 'guardrail':
-      return { who: 'guardrail', what: d.detail, right: d.kind.replaceAll('_', ' '), bad: true };
+      return { who: 'guardrail', what: d.detail.replace('The chaos panel', 'This test'), right: d.kind.replaceAll('_', ' '), bad: true };
     case 'runtime':
       return { who: 'runtime', what: d.detail, right: d.kind, bad: d.kind === 'crashed' };
     case 'rehearsal':

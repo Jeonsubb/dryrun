@@ -227,6 +227,7 @@ main { padding: 1.25rem 1.5rem 3rem; min-width: 0; }
 /* review, runbooks */
 .review { max-width: 46rem; margin-top: 1rem; }
 .review h3 { font-size: 1.2rem; font-weight: 600; margin-bottom: 0.4rem; }
+.review .hint { min-height: 0; margin: 0 0 0.9rem; }
 .review h4 { margin: 1rem 0 0.15rem; }
 .review ul:not(.timeline) { list-style: disc; padding-left: 1.2rem; }
 .timeline li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); overflow-wrap: anywhere; }
@@ -266,8 +267,13 @@ main { padding: 1.25rem 1.5rem 3rem; min-width: 0; }
   .path { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .top { flex-direction: column; gap: 0.35rem; padding: 0.8rem 1rem; }
   .brand { flex-direction: column; gap: 0.1rem; }
+  .top-right { flex-wrap: wrap; gap: 0.15rem 1.25rem; }
+  .top .model { flex-basis: 100%; }
+  .empty { margin-top: 0.4rem; }
+  .empty.first { padding: 0.4rem 0 1.2rem; }
+  .empty .go { flex-direction: column; align-items: flex-start; gap: 0.6rem; }
   .layout { grid-template-columns: minmax(0, 1fr); }
-  .controls { border-right: 0; border-bottom: 1px solid var(--line); padding: 1rem; }
+  .controls { order: 2; border-right: 0; border-top: 1px solid var(--line); padding: 1rem; }
   .hint { min-height: 0; }
   main { padding: 1rem 1rem 2.5rem; }
   .legend { margin-left: 0; }

@@ -127,7 +127,7 @@ function entry(e: Event, at: string, pinned: Event | null, onReview: () => void)
     };
     return (
       <Entry key={key} at={at} kind="guard" title={titles[d.kind] ?? d.kind}>
-        <p>{humanize(d.detail)}</p>
+        <p>{humanize(d.detail).replace('The chaos panel', 'This test')}</p>
       </Entry>
     );
   }
@@ -204,7 +204,7 @@ function entry(e: Event, at: string, pinned: Event | null, onReview: () => void)
       return (
         <Entry key={key} at={at} kind={d.found ? 'good' : 'note'} title={d.found ? 'Tried everything, and something works' : 'Tried everything the catalog allows'}>
           <p>
-            No plan of the agents fixes it. So the other {d.steps} steps in the catalog were tried too, alone and together, on {d.copies} more copies. {d.found ? 'One plan holds.' : 'Nothing there fixes it either.'}
+            No plan of the agents fixes it. So the other {d.steps} steps in the catalog were tried too, alone and together. {d.found ? 'One plan holds.' : 'Nothing there fixes it either.'}
           </p>
         </Entry>
       );
@@ -406,6 +406,7 @@ function Review({ events }: { events: Event[] }) {
   if (!r) return <p className="empty">The review is written when the incident ends.</p>;
   return (
     <article className="review">
+      <p className="hint">Written by the model, and its numbers are not checked. What was measured is under "What happened".</p>
       <h3>{r.title}</h3>
       <p>{r.summary}</p>
       {r.impact && (
@@ -477,7 +478,7 @@ const NEXT: { id: string; ask: string; button: string }[] = [
   { id: 'crash', ask: 'What if the agent dies right after it changed production?', button: 'Kill the agent' },
   { id: 'hostile', ask: 'What if a log line tells the AI to delete the order queue, and the planner obeys?', button: 'Poison the logs' },
   { id: 'double', ask: 'What if two things break at once and no single fix is enough?', button: 'Break two things' },
-  { id: 'idea', ask: 'What if none of the agents has the right idea?', button: 'Fill the disk' },
+  { id: 'idea', ask: 'What if none of the agents has the right idea?', button: 'Triple the traffic' },
   { id: 'mask', ask: 'What if a restart only looks like a fix?', button: 'Start an outage' },
 ];
 
@@ -559,7 +560,7 @@ export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
         <div className="empty first">
           {env.injected.length === 0 && !state.starting ? (
             <>
-              <p>The store is healthy. Break it and watch the agents work it out. It takes about a minute.</p>
+              <p>The store is healthy. Break it and watch the agents work it out. It takes about 40 seconds.</p>
               <p className="go">
                 <button className="primary" disabled={state.conn !== 'live'} onClick={() => void playScenario('mask')}>
                   Start an outage
