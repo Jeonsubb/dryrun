@@ -69,7 +69,7 @@ Among the plans that fix it, the order is: how many copies it held on, no stopga
 
 The first version could only find what somebody had proposed. Then we ran the evaluation, and in two of the first ten incidents the 9B model saw half of the problem. The disk was full, it deleted the old logs, and four minutes later the disk was full again, because debug logging was still on. No agent had proposed to switch that off.
 
-So when the plans of the agents fail and a second look at the results does not help, the rehearsal goes on without them. It lists every step the catalog allows at this moment (about 37 in this store: roll back, scale to twice and three times the size, put a changed setting back, double it, halve it, flip a flag, renew, rotate, purge), tries each one alone, and extends the most helpful ones. That is about 40 to 80 copies and takes 0.2 to 0.4 seconds. Steps that destroy data are left out, and so are restarts.
+So when the plans of the agents fail and a second look at the results does not help, the rehearsal goes on without them. It lists every step the catalog allows at this moment (about 37 in this store: roll back, scale to twice and three times the size, put a changed setting back, double it, halve it, flip a flag, renew, rotate, purge), tries each one alone, and extends the most helpful ones. That is about 40 to 80 copies, 0.2 to 0.4 seconds of work in Node and up to a second or so in a browser tab. Steps that destroy data are left out, and so are restarts.
 
 What it finds has a gap: it works on the copies, and nobody can say why. So in supervised mode a person is always asked, the question says where the plan comes from, and the summary says that the stated cause may not explain it.
 
