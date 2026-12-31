@@ -520,13 +520,18 @@ export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
       <div className="head">
         <h2>{run ? 'The incident' : 'No incident yet'}</h2>
         {run && <span className={`status s-${run.status}`}>{STATUS[run.status] ?? run.status}</span>}
-        {state.runs.length > 1 && (
+        {state.runs.length > (run ? 1 : 0) && (
           <label className="pick">
             <span className="sr">Incident</span>
             <select value={state.viewRun ?? ''} onChange={(e) => void view(e.target.value, !!state.events[e.target.value]?.length)}>
+              {!run && (
+                <option value="" disabled>
+                  earlier incidents
+                </option>
+              )}
               {[...state.runs].reverse().map((r, i) => (
                 <option key={r.id} value={r.id}>
-                  {i === 0 ? 'latest' : r.id} ({STATUS[r.status] ?? r.status})
+                  {i === 0 && run ? 'latest' : r.id} ({STATUS[r.status] ?? r.status})
                 </option>
               ))}
             </select>
@@ -552,7 +557,7 @@ export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
 
       {waiting && tab !== 'runbooks' && (
         <div className="empty first">
-          {env.injected.length === 0 ? (
+          {env.injected.length === 0 && !state.starting ? (
             <>
               <p>The store is healthy. Break it and watch the agents work it out. It takes about a minute.</p>
               <p className="go">

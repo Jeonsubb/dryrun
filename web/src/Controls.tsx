@@ -15,7 +15,7 @@ function showStore() {
 }
 
 export function Controls({ api }: { api: Api }) {
-  const { state, post, playScenario } = api;
+  const { state, post, playScenario, breakOne } = api;
   const env = state.env;
   const [busy, setBusy] = useState<string | null>(null);
   const live = state.conn === 'live';
@@ -106,7 +106,16 @@ export function Controls({ api }: { api: Api }) {
         <ul className="plain">
           {state.meta?.faults.map((f) => (
             <li key={f.id}>
-              <button title={f.blurb} aria-pressed={active.has(f.id)} disabled={!live || busy !== null} onClick={() => (showStore(), void act(f.id, '/faults', { id: f.id }))}>
+              <button
+                title={f.blurb}
+                aria-pressed={active.has(f.id)}
+                disabled={!live || busy !== null}
+                onClick={() => {
+                  showStore();
+                  setBusy(f.id);
+                  void breakOne(f.id).finally(() => setBusy(null));
+                }}
+              >
                 {f.title}
                 {active.has(f.id) && <em>active</em>}
               </button>

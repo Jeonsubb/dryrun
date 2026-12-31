@@ -19,6 +19,8 @@ export interface State {
   runs: Run[];
   events: Record<string, Event[]>;
   viewRun: string | null;
+  /** Something was broken just now, and its alert has not fired yet. */
+  starting: boolean;
   approval: Approval | null;
   runbooks: Runbook[];
   marks: Mark[];
@@ -38,6 +40,7 @@ const initial: State = {
   runs: [],
   events: {},
   viewRun: null,
+  starting: false,
   approval: null,
   runbooks: [],
   marks: [],
@@ -53,7 +56,9 @@ type Msg =
   | { type: 'view'; run: string }
   | { type: 'loaded'; run: string; events: Event[] }
   | { type: 'notice'; text: string | null }
-  | { type: 'played'; id: string };
+  | { type: 'played'; id: string }
+  | { type: 'starting'; clean: boolean }
+  | { type: 'notStarted' };
 
 /** Every situation starts the clock again, so what lies ahead of it belongs to the one before. */
 function addMarks(marks: Mark[], extra: Mark[], now: number): Mark[] {
@@ -88,6 +93,14 @@ function reduce(s: State, m: Msg): State {
       return { ...s, notice: m.text };
     case 'played':
       return { ...s, played: [...s.played, m.id] };
+    case 'starting': {
+      // The result of the last incident would look like the result of this one. A second fault during an incident belongs to that incident.
+      const last = s.runs[s.runs.length - 1];
+      if (!m.clean && last && !last.outcome && !last.error) return s;
+      return { ...s, viewRun: null, starting: true };
+    }
+    case 'notStarted':
+      return { ...s, starting: false, viewRun: s.viewRun ?? s.runs[s.runs.length - 1]?.id ?? null };
     case 'frame':
       return frame(s, m.frame);
   }
@@ -101,6 +114,8 @@ function frame(s: State, f: Record<string, any>): State {
       const runs = i.runs as Run[];
       const latest = runs[runs.length - 1];
       const events = i.events as Event[];
+      // The clock only goes back when the store was set up again. After a lost connection it has gone on.
+      const again = s.env !== null && env.t < s.env.t;
       return {
         ...s,
         conn: 'live',
@@ -110,7 +125,7 @@ function frame(s: State, f: Record<string, any>): State {
         historyPoints: i.historyPoints,
         runs,
         events: latest ? { ...s.events, [latest.id]: events } : s.events,
-        viewRun: latest?.id ?? null,
+        viewRun: again ? null : (latest?.id ?? null),
         approval: i.approval,
         runbooks: i.runbooks,
         marks: addMarks([], [...envMarks(env), ...events.flatMap(marksOf)], env.t),
@@ -135,6 +150,7 @@ function frame(s: State, f: Record<string, any>): State {
         ...s,
         runs: known ? s.runs.map((r) => (r.id === run.id ? run : r)) : [...s.runs, run],
         viewRun: known ? s.viewRun : run.id,
+        starting: known && s.starting,
         events: known ? s.events : { ...s.events, [run.id]: s.events[run.id] ?? [] },
       };
     }
@@ -220,7 +236,17 @@ export function useDryrun() {
   /** Starts one of the situations under "Start here". */
   const playScenario = useCallback(
     async (id: string) => {
-      if (await post('/scenario', { id })) dispatch({ type: 'played', id });
+      dispatch({ type: 'starting', clean: true });
+      dispatch((await post('/scenario', { id })) ? { type: 'played', id } : { type: 'notStarted' });
+    },
+    [post],
+  );
+
+  /** Breaks one thing, on top of whatever is going on. */
+  const breakOne = useCallback(
+    async (id: string) => {
+      dispatch({ type: 'starting', clean: false });
+      if (!(await post('/faults', { id }))) dispatch({ type: 'notStarted' });
     },
     [post],
   );
@@ -244,7 +270,7 @@ export function useDryrun() {
     [loadMeta],
   );
 
-  return { state, post, playScenario, view, dismiss, useModel };
+  return { state, post, playScenario, breakOne, view, dismiss, useModel };
 }
 
 export type Api = ReturnType<typeof useDryrun>;
