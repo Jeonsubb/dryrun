@@ -541,8 +541,8 @@ export class Session {
 }
 
 /** Journal bookkeeping is not shown live; the full journal is available as a download. */
-function visible(ev: JournalEvent): boolean {
-  return ev.type !== 'step.start' && ev.type !== 'step.done';
+export function visible(ev: JournalEvent): boolean {
+  return ev.type !== 'step.start' && ev.type !== 'step.done' && ev.type !== 'snapshot';
 }
 
 export class SessionManager {

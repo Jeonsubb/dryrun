@@ -23,6 +23,8 @@ export interface State {
   runbooks: Runbook[];
   marks: Mark[];
   notice: string | null;
+  /** The situations this visitor has started, in order. */
+  played: string[];
 }
 
 const initial: State = {
@@ -40,6 +42,7 @@ const initial: State = {
   runbooks: [],
   marks: [],
   notice: null,
+  played: [],
 };
 
 type Msg =
@@ -49,11 +52,13 @@ type Msg =
   | { type: 'frame'; frame: Record<string, any> }
   | { type: 'view'; run: string }
   | { type: 'loaded'; run: string; events: Event[] }
-  | { type: 'notice'; text: string | null };
+  | { type: 'notice'; text: string | null }
+  | { type: 'played'; id: string };
 
+/** Every situation starts the clock again, so what lies ahead of it belongs to the one before. */
 function addMarks(marks: Mark[], extra: Mark[], now: number): Mark[] {
-  const out = marks.filter((m) => m.t > now - 320);
-  for (const m of extra) if (!out.some((x) => x.kind === m.kind && x.label === m.label && Math.abs(x.t - m.t) <= 2)) out.push(m);
+  const out = marks.filter((m) => m.t > now - 320 && m.t <= now);
+  for (const m of extra) if (m.t <= now && !out.some((x) => x.kind === m.kind && x.label === m.label && Math.abs(x.t - m.t) <= 2)) out.push(m);
   return out;
 }
 
@@ -81,6 +86,8 @@ function reduce(s: State, m: Msg): State {
       return { ...s, events: { ...s.events, [m.run]: m.events } };
     case 'notice':
       return { ...s, notice: m.text };
+    case 'played':
+      return { ...s, played: [...s.played, m.id] };
     case 'frame':
       return frame(s, m.frame);
   }
@@ -210,6 +217,14 @@ export function useDryrun() {
     return res.status === 200;
   }, []);
 
+  /** Starts one of the situations under "Start here". */
+  const playScenario = useCallback(
+    async (id: string) => {
+      if (await post('/scenario', { id })) dispatch({ type: 'played', id });
+    },
+    [post],
+  );
+
   const view = useCallback(async (run: string, loaded: boolean) => {
     dispatch({ type: 'view', run });
     if (loaded) return;
@@ -229,7 +244,7 @@ export function useDryrun() {
     [loadMeta],
   );
 
-  return { state, post, view, dismiss, useModel };
+  return { state, post, playScenario, view, dismiss, useModel };
 }
 
 export type Api = ReturnType<typeof useDryrun>;

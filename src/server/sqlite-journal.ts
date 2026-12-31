@@ -4,12 +4,16 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import type { JournalEvent, JournalStore, RunbookRecord, RunRecord } from '../runtime/journal.js';
+import { FIRST, seal } from '../runtime/seal.js';
 
 export class SqliteJournal implements JournalStore {
   private db: DatabaseSync;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
+    // Entries live for a day, so an older file is emptied instead of migrated.
+    const columns = this.db.prepare('PRAGMA table_info(events)').all() as { name: string }[];
+    if (columns.length > 0 && !columns.some((c) => c.name === 'hash')) this.db.exec('DROP TABLE events');
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
@@ -28,6 +32,7 @@ export class SqliteJournal implements JournalStore {
         vt REAL NOT NULL,
         type TEXT NOT NULL,
         data TEXT NOT NULL,
+        hash TEXT NOT NULL,
         PRIMARY KEY (run_id, seq)
       ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS runbooks (
@@ -70,17 +75,18 @@ export class SqliteJournal implements JournalStore {
   }
 
   append(runId: string, type: string, data: unknown, vt: number): JournalEvent {
-    const row = this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events WHERE run_id = ?').get(runId) as { n: number };
-    const ev: JournalEvent = { runId, seq: Number(row.n) + 1, ts: Date.now(), vt, type, data };
+    const last = this.db.prepare('SELECT seq, hash FROM events WHERE run_id = ? ORDER BY seq DESC LIMIT 1').get(runId) as { seq: number; hash: string } | undefined;
+    const entry = { runId, seq: Number(last?.seq ?? 0) + 1, ts: Date.now(), vt, type, data };
+    const ev: JournalEvent = { ...entry, hash: seal(entry, last?.hash ?? FIRST) };
     this.db
-      .prepare('INSERT INTO events (run_id, seq, ts, vt, type, data) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(runId, ev.seq, ev.ts, vt, type, JSON.stringify(data ?? null));
+      .prepare('INSERT INTO events (run_id, seq, ts, vt, type, data, hash) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(runId, ev.seq, ev.ts, vt, type, JSON.stringify(data ?? null), ev.hash);
     return ev;
   }
 
   read(runId: string, afterSeq = 0): JournalEvent[] {
     const rows = this.db
-      .prepare('SELECT run_id, seq, ts, vt, type, data FROM events WHERE run_id = ? AND seq > ? ORDER BY seq')
+      .prepare('SELECT run_id, seq, ts, vt, type, data, hash FROM events WHERE run_id = ? AND seq > ? ORDER BY seq')
       .all(runId, afterSeq) as Record<string, unknown>[];
     return rows.map((r) => ({
       runId: String(r.run_id),
@@ -89,6 +95,7 @@ export class SqliteJournal implements JournalStore {
       vt: Number(r.vt),
       type: String(r.type),
       data: JSON.parse(String(r.data)),
+      hash: String(r.hash),
     }));
   }
 

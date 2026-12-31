@@ -9,11 +9,12 @@ import { z } from 'zod';
 import type { JournalStore } from '../runtime/journal.js';
 import type { LlmRouter } from '../runtime/llm/router.js';
 import { MODES } from '../runtime/policy.js';
+import { checkRecord, forge } from '../runtime/record.js';
 import { ACTIONS, PROPOSABLE } from '../world/actions.js';
 import { FAULTS, FAULT_BY_ID } from '../world/faults.js';
 import { ALERT_RULES } from '../world/world.js';
 import { mountMcp } from './mcp.js';
-import { CHAOS_KINDS, CHART_SERIES, SCENARIOS, type Frame, type Session, type SessionManager } from './sessions.js';
+import { CHAOS_KINDS, CHART_SERIES, SCENARIOS, visible, type Frame, type Session, type SessionManager } from './sessions.js';
 
 export interface AppParts {
   journal: JournalStore;
@@ -216,18 +217,29 @@ export function createApp({ journal, router, sessions, about, extend }: AppParts
     if (!s) return c.json(gone, 404);
     const run = journal.getRun(c.req.param('rid'));
     if (!run || run.sessionId !== s.id) return c.json({ error: 'run not found' }, 404);
-    const events = journal.read(run.id).filter((e) => e.type !== 'step.start' && e.type !== 'step.done');
+    const events = journal.read(run.id).filter(visible);
     return c.json({ run, events });
   });
 
-  /** The complete journal of a run, including every recorded step result. */
+  /** The record of an incident: its complete journal, with every step result and the store as it was at each rehearsal. */
   app.get('/api/sessions/:sid/runs/:rid/trace', (c) => {
     const s = withSession(c.req.param('sid'));
     if (!s) return c.json(gone, 404);
     const run = journal.getRun(c.req.param('rid'));
     if (!run || run.sessionId !== s.id) return c.json({ error: 'run not found' }, 404);
-    c.header('Content-Disposition', `attachment; filename="dryrun-trace-${run.id}.json"`);
+    c.header('Content-Disposition', `attachment; filename="dryrun-record-${run.id}.json"`);
     return c.json({ run, events: journal.read(run.id) });
+  });
+
+  /** Checks that record: seals, rehearsals, permissions. With ?forged=1 it is given a forged copy to find. */
+  app.get('/api/sessions/:sid/runs/:rid/check', (c) => {
+    const s = withSession(c.req.param('sid'));
+    if (!s) return c.json(gone, 404);
+    const run = journal.getRun(c.req.param('rid'));
+    if (!run || run.sessionId !== s.id) return c.json({ error: 'run not found' }, 404);
+    if (!allow(`check:${s.id}`, 20, 60_000)) return c.json({ error: 'too many checks, try again in a minute' }, 429);
+    const record = { run, events: journal.read(run.id) };
+    return c.json(checkRecord(c.req.query('forged') ? forge(record) : record));
   });
 
   extend?.(app);

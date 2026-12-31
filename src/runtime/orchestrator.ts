@@ -30,8 +30,8 @@ import {
 import { RunCancelled, RunContext, RuntimeCrash, type RunDeps } from './context.js';
 import type { JournalEvent } from './journal.js';
 import { bindPlan } from './memory.js';
-import { decide, type PolicyDecision } from './policy.js';
-import { bestPartial, planKey, rehearse, saferFirst, type BranchResult, type RehearsalReport } from './rehearsal.js';
+import { decide, type Mode, type PolicyDecision } from './policy.js';
+import { bestPartial, planKey, saferFirst, type BranchResult, type RehearsalReport } from './rehearsal.js';
 
 export type RunStatus = 'resolved' | 'contained' | 'recommended' | 'escalated';
 
@@ -121,7 +121,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
   const repaired: string[] = [];
 
   const doRehearse = async (key: string, plans: ActionCall[][], compare = false): Promise<RehearsalReport> => {
-    const report = await ctx.step(`rehearse:${key}`, () => rehearse(ctx.world, plans, { ...REHEARSAL, exclude: failedInProduction, compare }));
+    const report = await ctx.step(`rehearse:${key}`, () => ctx.rehearse(key, plans, { ...REHEARSAL, exclude: failedInProduction, compare }));
     ctx.note(`rehearsal:${key}`, 'rehearsal', { key, ...report, chosen: report.chosen?.id ?? null });
     for (const b of report.branches) {
       if (b.verdict === 'unsafe') {
@@ -333,8 +333,8 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
     let approved: BranchResult | null = null;
     for (let k = 0; k < offers.length; k++) {
       const offer = offers[k]!;
-      const decision: PolicyDecision = await ctx.step(`gate:${attempt}:${k}`, () => decide(offer, ctx.deps.mode()));
-      phase(`gate:${attempt}:${k}`, 'gate', `${offer.label}: ${decision.decision.replace('_', ' ')}`, { plan: offer.label, actions: offer.plan, decision: decision.decision, tier: decision.tier, reasons: decision.reasons, verdict: offer.verdict });
+      const { mode, ...decision }: PolicyDecision & { mode: Mode } = await ctx.step(`gate:${attempt}:${k}`, () => ({ ...decide(offer, ctx.deps.mode()), mode: ctx.deps.mode() }));
+      phase(`gate:${attempt}:${k}`, 'gate', `${offer.label}: ${decision.decision.replace('_', ' ')}`, { plan: offer.label, actions: offer.plan, decision: decision.decision, mode, tier: decision.tier, reasons: decision.reasons, verdict: offer.verdict });
       if (decision.decision === 'deny') continue;
       picked = offer;
       predicted = offer.timeToRecoverS;

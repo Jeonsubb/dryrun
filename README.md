@@ -40,7 +40,14 @@ To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU and about 3
 
 Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
 
-Everything is journaled, so a run survives the death of its process.
+Everything is journaled, so a run survives the death of its process. The journal is also a record you can check without trusting anybody: it holds the state of the store at every rehearsal, so all of them can be run again. Download one from the console and try it, or press "Check a forged copy" there.
+
+```
+$ npm run check -- dryrun-record-forged.json
+ok    hashes      160 entries, none was changed. Last hash: 16543ed29f99...
+FAIL  rehearsals  1:1: set_config(service="catalog", key="db_pool_size", value=40): the record says "fixes", run again it is "relapses"
+ok    changes     rollback_deploy(service="catalog"): allowed by the policy
+```
 
 [ARCHITECTURE.md](ARCHITECTURE.md) has the details, including a table of what happens when each part fails and which test covers it.
 
@@ -93,7 +100,7 @@ Then it applies the rollback to the running shop, which was healthy again after 
 ## Tests
 
 ```sh
-npm test           # simulator, rehearsal, policy, router, crash recovery, attacks, recordings, MCP, live copies
+npm test           # simulator, rehearsal, policy, router, crash recovery, attacks, records, recordings, MCP, live copies
 npm run typecheck
 ```
 

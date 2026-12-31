@@ -97,6 +97,7 @@ export interface Played {
   status: string;
   /** Everything the run wrote down, without wall-clock times and ids that are new every time. */
   trail: string[];
+  modelCalls: number;
   offlineCalls: number;
 }
 
@@ -117,7 +118,7 @@ export async function play(session: Session, scenario: string, opts: { approve?:
   const run = session.runs[session.runs.length - 1]!;
   const wallClock = new Set(['ms', 'wallMs', 'latencyMs', 'idempotencyKey']);
   const trail = session.trail(run.id).map((e) => `${e.vt} ${e.type} ${JSON.stringify(e.data, (k, v: unknown) => (wallClock.has(k) ? undefined : v))}`);
-  return { scenario, status: run.status, trail, offlineCalls: run.stats?.offlineCalls ?? 0 };
+  return { scenario, status: run.status, trail, modelCalls: run.stats?.modelCalls ?? 0, offlineCalls: run.stats?.offlineCalls ?? 0 };
 }
 
 export function newSession(provider: LlmProvider): Session {

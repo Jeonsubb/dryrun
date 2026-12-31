@@ -73,4 +73,18 @@ describe('the recording behind the demo', () => {
     }
     demo.close();
   });
+
+  // The console leads a visitor through the situations in this order, in one session.
+  it('the tour: the first outage twice, then the other four', async () => {
+    const demo = newSession(recordedProvider(recording));
+    const calls: number[] = [];
+    for (const id of ['mask', 'mask', 'wrong', 'crash', 'hostile', 'double']) {
+      const p = await play(demo, id, { approve: true });
+      expect([id, p.status, p.offlineCalls]).toEqual([id, 'resolved', 0]);
+      calls.push(p.modelCalls);
+    }
+    // The second time there is a runbook. Nobody investigates, only the review is written.
+    expect(calls.slice(0, 2)).toEqual([9, 1]);
+    demo.close();
+  });
 });

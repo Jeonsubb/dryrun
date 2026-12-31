@@ -127,8 +127,8 @@ export function Trace({ run, events, sid }: { run: Run; events: Event[]; sid: st
             </button>
           ))}
         </div>
-        <button className="link" onClick={() => void download(`/api/sessions/${sid}/runs/${run.id}/trace`, `dryrun-trace-${run.id}.json`)}>
-          Download the full journal (JSON)
+        <button className="link" onClick={() => void download(`/api/sessions/${sid}/runs/${run.id}/trace`, `dryrun-record-${run.id}.json`)}>
+          Download the record (JSON)
         </button>
       </div>
       <ul>

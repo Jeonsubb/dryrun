@@ -92,6 +92,36 @@ The interesting moment is a crash after a change was applied and before that was
 
 The same journal is the audit trail, the data behind the trace view, and the input of the incident review.
 
+## A record that can be checked
+
+An audit trail written by the system it is about does not prove much. This one can be checked from the file alone, by somebody who trusts neither the agents nor whoever hands it over: with the button in the console, or with `npm run check -- record.json`. [`record.ts`](src/runtime/record.ts) asks three things:
+
+1. **Was it changed afterwards?** Every entry is hashed together with the hash of the entry before it.
+2. **Did the copies really say that?** The state of the store at every rehearsal is part of the record. The same input always gives the same output, so all rehearsals are run again and compared.
+3. **Was every change allowed?** Each change to production needs a rehearsal of that plan and a yes, either from the policy, which is asked again, or from a person.
+
+The hashes alone would stop nobody, because whoever can write the file can calculate them again. The console has a button that does exactly this: it makes a plan that failed look like one that held and recalculates every hash. The second question still finds it.
+
+Two things it cannot tell. Whether the person who approved is who the record says, and whether the whole store in it is made up. Against the second it helps to note the last hash somewhere else when the incident ends. And a record has to be checked with the version of Dryrun that wrote it.
+
+A snapshot is about 35 KB. The record of an incident with three rounds of rehearsal is about 300 KB.
+
+## Memory
+
+A fix that held becomes a runbook ([`memory.ts`](src/runtime/memory.ts)): the symptoms, the cause and the plan. The next incident is compared with the stored symptoms before any model is asked. On a match, what is different every time (the id of a stuck message) is looked up again, and the plan is rehearsed on the store as it is now.
+
+That last step matters. The same symptoms can have another cause. Then the old fix fails on the copy, the full investigation starts, and what it finds replaces the runbook. So a wrong memory costs one rehearsal, not an outage.
+
+## Latency
+
+Model calls are the slow part of an incident. A rehearsal takes about 90 ms, a model call takes seconds.
+
+- Specialists work in parallel. Five take as long as the slowest one.
+- What a specialist would ask for first is fetched before its first turn, so most need one call instead of two.
+- Reading goes to the fast model, deciding to the smart one.
+- A provider that is slow is cut off by a timeout, and the next one answers.
+- An incident with a runbook needs no model at all before the fix. In the recorded outage the first run makes 8 model calls before it changes production. The second makes none: it rehearses the runbook and applies it in the same simulated second. Its only call writes the review.
+
 ## Verification and undo
 
 After a change, production is watched until it has been healthy for 45 seconds. Two things end the wait without that:
@@ -131,6 +161,7 @@ The first is a list of patterns and the weakest. The design does not depend on i
 | Nothing in the catalog helps | Best partial fix is offered to a person, then escalation | `incidents`: when nothing in the catalog is enough |
 | A plan repairs one of two faults | It stays, and the investigation starts over | `incidents`: two faults, one of them louder |
 | Nobody answers an approval | Counts as a no after 180 seconds | `sessions.ts` |
+| Somebody edits the record afterwards | The check finds it, even when every hash was calculated again | `record`: catches a forged rehearsal |
 
 ## One program, two homes
 

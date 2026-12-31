@@ -8,6 +8,7 @@ const STEPS: [string, string][] = [
   ['Decide', 'A policy in code looks at the risk of the actions and at what the rehearsal measured. Plans that lose orders are refused no matter who proposed them. Risky ones go to you.'],
   ['Apply and check', 'The change is applied once, even if the agent crashes in between. Production is then compared with the prediction, and the change is taken back when it does not hold.'],
   ['Remember', 'A fix that held becomes a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.'],
+  ['Show the work', 'Every step is written down, with the state of the store at each rehearsal. So anybody can run the rehearsals again later and see whether the record tells the truth.'],
 ];
 
 export function About({ meta, onClose }: { meta: Meta | null; onClose: () => void }) {

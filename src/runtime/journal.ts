@@ -4,7 +4,12 @@
  * It is both the audit trail shown in the UI and the source of truth for
  * recovery. A run that dies is rebuilt from its journal alone: completed steps
  * are replayed from their recorded results instead of being executed again.
+ *
+ * Every entry is sealed together with the one before it (seal.ts), so an audit
+ * trail that was edited later can be told from one that was not (record.ts).
  */
+import { FIRST, seal } from './seal.js';
+
 export interface JournalEvent {
   runId: string;
   seq: number;
@@ -14,6 +19,8 @@ export interface JournalEvent {
   vt: number;
   type: string;
   data: unknown;
+  /** SHA-256 over this entry and the hash of the one before it. */
+  hash: string;
 }
 
 export interface RunRecord {
@@ -81,7 +88,8 @@ export class MemoryJournal implements JournalStore {
   append(runId: string, type: string, data: unknown, vt: number): JournalEvent {
     const list = this.events.get(runId) ?? [];
     this.events.set(runId, list);
-    const ev: JournalEvent = { runId, seq: list.length + 1, ts: Date.now(), vt, type, data: structuredClone(data) };
+    const entry = { runId, seq: list.length + 1, ts: Date.now(), vt, type, data: structuredClone(data) };
+    const ev: JournalEvent = { ...entry, hash: seal(entry, list[list.length - 1]?.hash ?? FIRST) };
     list.push(ev);
     return ev;
   }

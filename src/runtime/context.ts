@@ -11,13 +11,15 @@
  */
 import type { z } from 'zod';
 import type { ActionCall } from '../world/actions.js';
-import type { World } from '../world/world.js';
+import { forkWorld, type World } from '../world/world.js';
 import type { JournalEvent, JournalStore } from './journal.js';
 import { parseWith } from './llm/json.js';
 import type { ChaosCounters, LlmRouter, RunBudget } from './llm/router.js';
 import type { LlmAttempt, LlmRequest, LlmResult, LlmTask } from './llm/types.js';
 import type { RunbookMemory } from './memory.js';
 import type { Mode } from './policy.js';
+import type { Snapshot } from './record.js';
+import { rehearse, type RehearsalOptions, type RehearsalReport } from './rehearsal.js';
 import { ToolRunner, type ToolChaos, type ToolOutcome } from './tools.js';
 
 /** Thrown to simulate the agent runtime dying. Nothing after it runs. */
@@ -227,6 +229,14 @@ export class RunContext {
     this.memo.set(key, result);
     this.emit('step.done', { key, result });
     return result;
+  }
+
+  /** Rehearses on the store as it is now, and keeps that state in the journal: whoever doubts the result can run it again. */
+  rehearse(key: string, plans: ActionCall[][], options: RehearsalOptions): RehearsalReport {
+    // The last 150 seconds are all a rehearsal looks at, and it never reads the logs.
+    const snapshot: Snapshot = { key, plans, options, world: { ...forkWorld(this.world, 150), logs: [] } };
+    this.emit('snapshot', snapshot);
+    return rehearse(snapshot.world, plans, options);
   }
 
   /** Calls a tool through the reliability layer, remembers its evidence, and journals it. */

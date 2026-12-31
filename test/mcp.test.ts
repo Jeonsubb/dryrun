@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryJournal } from '../src/runtime/journal.js';
 import { LlmRouter } from '../src/runtime/llm/router.js';
 import { offlinePlanner } from '../src/runtime/offline.js';
+import { checkRecord } from '../src/runtime/record.js';
 import { MCP_TOOLS, mountMcp } from '../src/server/mcp.js';
-import { SessionManager } from '../src/server/sessions.js';
+import { SessionManager, type Session } from '../src/server/sessions.js';
 import { advance } from '../src/world/world.js';
 
 const V = '2026-07-28';
@@ -12,7 +13,8 @@ let sessions: SessionManager;
 afterEach(() => sessions.closeAll());
 
 function client() {
-  sessions = new SessionManager(new MemoryJournal(), new LlmRouter({ providers: [], offline: offlinePlanner }), {
+  const journal = new MemoryJournal();
+  sessions = new SessionManager(journal, new LlmRouter({ providers: [], offline: offlinePlanner }), {
     maxSessions: 5, sessionIdleMs: 60_000, maxRunsPerSession: 25, approvalTimeoutMs: 60_000, runCalls: 30, runTokens: 1000,
   });
   const app = new Hono();
@@ -35,7 +37,8 @@ function client() {
     advance(s.world, 90);
     return { storefront: storefront as string, s };
   };
-  return { post, rpc, tool, open };
+  const check = (s: Session) => checkRecord({ run: s.runs[0]!, events: journal.read(s.runs[0]!.id) });
+  return { post, rpc, tool, open, check };
 }
 
 const rollback = [{ name: 'rollback_deploy', args: { service: 'checkout' } }];
@@ -67,7 +70,7 @@ describe('MCP endpoint', () => {
   });
 
   it('lets an outside agent fix an incident and records it like any other', async () => {
-    const { tool, open } = client();
+    const { tool, open, check } = client();
     const { storefront, s } = await open('bad_deploy');
     const logs = await tool('log_patterns', { storefront });
     expect(JSON.stringify(logs.structuredContent)).toContain('NullPointerException');
@@ -81,6 +84,7 @@ describe('MCP endpoint', () => {
     expect((await tool('recovery_status', { storefront })).structuredContent).toMatchObject({ recovered: true, what_was_really_broken: ['checkout 2.14.0 throws NullPointerException in PriceCalculator.applyCoupon'] });
     expect(s.world.changes.at(-1)!.actor).toBe('dryrun for test-agent');
     expect(s.runs[0]).toMatchObject({ status: 'resolved', outcome: { rootCause: 'checkout 2.14.0 is broken' } });
+    expect(check(s)).toMatchObject({ ok: true, changes: [{ allowedBy: 'policy' }] });
   });
 
   it('refuses to destroy data and refuses what does not help, even when the agent never rehearsed', async () => {
@@ -94,7 +98,7 @@ describe('MCP endpoint', () => {
   });
 
   it('makes a risky plan wait for a person in the console', async () => {
-    const { tool, open } = client();
+    const { tool, open, check } = client();
     const { storefront, s } = await open('psp_key_expired');
     const actions = [{ name: 'rotate_secret', args: { name: 'psp_api_key' } }];
     const first = (await tool('apply_plan', { storefront, actions, cause: 'key expired' })).structuredContent;
@@ -104,6 +108,7 @@ describe('MCP endpoint', () => {
     expect(s.answer(s.pending!.id, true, 'the operator')).toBe(true);
     expect((await tool('apply_plan', { storefront, actions, cause: 'key expired' })).structuredContent).toMatchObject({ applied: true, approved_by: 'the operator' });
     expect(s.world.psp.primary.credentialValid).toBe(true);
+    expect(check(s)).toMatchObject({ ok: true, changes: [{ allowedBy: 'person', by: 'the operator' }] });
   });
 
   it('takes a change back when the store does something no copy showed', async () => {

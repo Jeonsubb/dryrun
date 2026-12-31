@@ -8,7 +8,7 @@ import { Storefront } from './Storefront';
 
 export function App() {
   const api = useDryrun();
-  const { state, dismiss, post } = api;
+  const { state, dismiss, playScenario } = api;
   const models = state.meta?.providers ?? [];
   const recording = state.meta?.recording;
   const [about, setAbout] = useState(false);
@@ -18,10 +18,10 @@ export function App() {
   const wanted = useRef(new URLSearchParams(window.location.search).get('play'));
   useEffect(() => {
     if (!wanted.current || state.conn !== 'live') return;
-    void post('/scenario', { id: wanted.current });
+    void playScenario(wanted.current);
     wanted.current = null;
     window.history.replaceState(null, '', window.location.pathname);
-  }, [state.conn, post]);
+  }, [state.conn, playScenario]);
 
   useEffect(() => {
     if (!state.notice) return;

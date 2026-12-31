@@ -12,7 +12,7 @@
 import type { RunContext } from '../runtime/context.js';
 import type { RunOutcome } from '../runtime/orchestrator.js';
 import { decide, type Mode } from '../runtime/policy.js';
-import { planKey, rehearse, saferFirst, type BranchResult, type RehearsalReport } from '../runtime/rehearsal.js';
+import { planKey, saferFirst, type BranchResult, type RehearsalReport } from '../runtime/rehearsal.js';
 import { ActionError, actionKey, applyAction, describeAction, type ActionCall, type ApplyResult } from '../world/actions.js';
 import { FAULT_BY_ID } from '../world/faults.js';
 import { ALERT_RULES, notReady, pagingAlerts } from '../world/world.js';
@@ -125,7 +125,7 @@ export class OutsideIncident {
   }
 
   private run(plans: ActionCall[][], key: string): RehearsalReport {
-    const report = rehearse(this.ctx.world, plans, { horizonS: HORIZON_S, exclude: this.failed });
+    const report = this.ctx.rehearse(key, plans, { horizonS: HORIZON_S, exclude: this.failed });
     this.ctx.emit('rehearsal', { key, ...report, chosen: report.chosen?.id ?? null });
     for (const b of report.branches)
       if (b.verdict === 'unsafe') this.ctx.emit('guardrail', { kind: 'unsafe_plan_blocked', detail: `${b.label} destroyed ${b.ordersLost} accepted orders in rehearsal. It will never be applied.` });
@@ -141,7 +141,7 @@ export class OutsideIncident {
       const report = this.run([plan], `gate:${++this.n}`);
       const b = report.branches.find((x) => planKey(x.plan) === key)!;
       const d = decide(b, ctx.deps.mode());
-      ctx.emit('phase', { phase: 'gate', title: `${b.label}: ${d.decision.replace('_', ' ')}`, plan: b.label, actions: b.plan, decision: d.decision, tier: d.tier, reasons: d.reasons, verdict: b.verdict });
+      ctx.emit('phase', { phase: 'gate', title: `${b.label}: ${d.decision.replace('_', ' ')}`, plan: b.label, actions: b.plan, decision: d.decision, mode: ctx.deps.mode(), tier: d.tier, reasons: d.reasons, verdict: b.verdict });
       if (d.decision === 'deny' || d.decision === 'recommend_only') return { applied: false, refused_because: d.reasons, rehearsal: digest(b, ctx.deps.mode()) };
       if (d.decision === 'auto') return this.commit(plan, b);
       this.waiting = {

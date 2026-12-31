@@ -15,7 +15,7 @@ function showStore() {
 }
 
 export function Controls({ api }: { api: Api }) {
-  const { state, post } = api;
+  const { state, post, playScenario } = api;
   const env = state.env;
   const [busy, setBusy] = useState<string | null>(null);
   const live = state.conn === 'live';
@@ -65,7 +65,8 @@ export function Controls({ api }: { api: Api }) {
                 disabled={!live || busy !== null}
                 onClick={() => {
                   showStore();
-                  void act(s.id, '/scenario', { id: s.id });
+                  setBusy(s.id);
+                  void playScenario(s.id).finally(() => setBusy(null));
                 }}
               >
                 <strong>{s.title}</strong>

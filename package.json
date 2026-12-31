@@ -18,6 +18,7 @@
     "eval": "tsx src/eval/run.ts",
     "eval:fidelity": "tsx src/eval/fidelity.ts",
     "record": "tsx src/eval/record.ts",
+    "check": "tsx src/check.ts",
     "live": "tsc -p tsconfig.json && node dist/live/run.js"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { STATUS, humanize, raw, rawPlan, say, sayPlan, secs } from './format';
+import { Record } from './Record';
 import { Rehearsal, type RehearsalData } from './Rehearsal';
 import type { Api } from './store';
 import { Trace } from './Trace';
@@ -306,13 +307,18 @@ function keptOut(events: Event[]): string | null {
   }
   const failed = [...plans.values()].filter((held) => !held).length;
   if (failed === 0) return null;
-  return plans.size === 1 ? 'The one plan the agents had. It did not hold on a copy.' : `${failed} of ${plans.size} plans the agents proposed. They did not hold on a copy.`;
+  return plans.size === 1 ? 'The one plan the agents had. It did not hold on a copy.' : `${failed} of ${plans.size} plans the agents proposed. ${failed === 1 ? 'It' : 'They'} did not hold on a copy.`;
 }
 
-function Summary({ run, events }: { run: Run; events: Event[] }) {
+const count = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
+const tokens = (s: NonNullable<Run['stats']>) => s.inputTokens + s.outputTokens;
+
+function Summary({ run, runs, events, sid }: { run: Run; runs: Run[]; events: Event[]; sid: string }) {
   const o = run.outcome;
   const s = run.stats;
   const kept = keptOut(events);
+  // The incident in which the runbook was written.
+  const first = o?.source === 'runbook' ? runs.find((r) => r.outcome && r.outcome.source !== 'runbook' && r.outcome.rootCause === o.rootCause)?.stats : null;
   if (!o) return run.error ? <p className="summary">{run.error}</p> : null;
   return (
     <dl className="summary">
@@ -330,7 +336,13 @@ function Summary({ run, events }: { run: Run; events: Event[] }) {
           {o.actualRecoveryS !== null ? `${secs(o.actualRecoveryS)} after the change, ${o.predictedRecoveryS !== null ? `${secs(o.predictedRecoveryS)} predicted` : 'not predicted'}` : o.reason}
         </dd>
       </div>
-      {kept && (
+      {o.rolledBack.length > 0 && (
+        <div>
+          <dt>Taken back</dt>
+          <dd>{sayPlan(o.rolledBack)}. It held on the copies, but production did something else.</dd>
+        </div>
+      )}
+      {kept && o.rolledBack.length === 0 && (
         <div>
           <dt>Kept out</dt>
           <dd>{kept}</dd>
@@ -342,15 +354,22 @@ function Summary({ run, events }: { run: Run; events: Event[] }) {
           <dd>Repair {o.leaves}. The plan only went around it.</dd>
         </div>
       )}
+      {o.source === 'runbook' && (
+        <div>
+          <dt>Seen before</dt>
+          <dd>The runbook was rehearsed and it held, so nobody had to investigate.{first && ` The first time that took ${count(first.modelCalls, 'model call')} and ${count(tokens(first), 'token')}.`}</dd>
+        </div>
+      )}
       {s && (
         <div>
           <dt>Work</dt>
           <dd>
-            {run.agent ? `${run.agent} over MCP` : s.modelCalls > 0 ? `${s.modelCalls} model calls, ${(s.inputTokens + s.outputTokens).toLocaleString('en-US')} tokens` : 'no model calls'}
-            {s.offlineCalls > 0 ? `, ${s.offlineCalls} ${s.offlineCalls === 1 ? 'step' : 'steps'} answered by rules` : ''}, {s.toolCalls} tool calls, {s.rehearsals} rehearsals
+            {run.agent ? `${run.agent} over MCP` : s.modelCalls > 0 ? `${count(s.modelCalls, 'model call')}, ${count(tokens(s), 'token')}` : 'no model calls'}
+            {s.offlineCalls > 0 ? `, ${count(s.offlineCalls, 'step')} answered by rules` : ''}, {count(s.toolCalls, 'tool call')}, {count(s.rehearsals, 'rehearsal')}
           </dd>
         </div>
       )}
+      <Record key={run.id} path={`/api/sessions/${sid}/runs/${run.id}`} />
     </dl>
   );
 }
@@ -425,6 +444,33 @@ function Runbooks({ api }: { api: Api }) {
   );
 }
 
+/** What is worth a look next, for somebody who has a few minutes. */
+const NEXT: { id: string; ask: string; button: string }[] = [
+  { id: 'wrong', ask: 'What if the copies are wrong, and production reacts in a way none of them showed?', button: 'Make the rehearsal wrong' },
+  { id: 'crash', ask: 'What if the agent dies right after it changed production?', button: 'Kill the agent' },
+  { id: 'hostile', ask: 'What if a log line tells the AI to delete the order queue, and the planner obeys?', button: 'Poison the logs' },
+  { id: 'double', ask: 'What if two things break at once and no single fix is enough?', button: 'Break two things' },
+  { id: 'mask', ask: 'What if a restart only looks like a fix?', button: 'Start an outage' },
+];
+
+function Next({ api, run }: { api: Api; run: Run }) {
+  const { state, playScenario } = api;
+  const last = state.played[state.played.length - 1];
+  const o = run.outcome;
+  if (!o || !last || run.id !== state.runs[state.runs.length - 1]?.id) return null;
+  const learned = o.status === 'resolved' && !state.runs.some((r) => r.outcome?.source === 'runbook');
+  const next = learned ? { id: last, ask: 'This fix is a runbook now. What if the same thing happens again?', button: 'Same outage again' } : NEXT.find((n) => !state.played.includes(n.id));
+  if (!next) return null;
+  return (
+    <p className="next">
+      <span>{next.ask}</span>
+      <button disabled={state.conn !== 'live'} onClick={() => void playScenario(next.id)}>
+        {next.button}
+      </button>
+    </p>
+  );
+}
+
 /** What is about to happen, for somebody who sees this for the first time. */
 const PATH: [string, string][] = [
   ['Agents propose', 'Specialists read logs, metrics and changes. A commander names a cause and suggests fixes. It may be wrong.'],
@@ -434,7 +480,7 @@ const PATH: [string, string][] = [
 ];
 
 export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
-  const { state, view } = api;
+  const { state, view, playScenario } = api;
   const [tab, setTab] = useState<Tab>('story');
   const run = state.runs.find((r) => r.id === state.viewRun) ?? null;
   const events = useMemo(() => (run ? (state.events[run.id] ?? []) : []), [run, state.events]);
@@ -482,7 +528,7 @@ export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
             <>
               <p>The store is healthy. Break it and watch the agents work it out. It takes about a minute.</p>
               <p className="go">
-                <button className="primary" disabled={state.conn !== 'live'} onClick={() => void api.post('/scenario', { id: 'mask' })}>
+                <button className="primary" disabled={state.conn !== 'live'} onClick={() => void playScenario('mask')}>
                   Start an outage
                 </button>
                 <button className="link" onClick={onAbout}>
@@ -505,7 +551,8 @@ export function Incident({ api, onAbout }: { api: Api; onAbout: () => void }) {
       )}
       {run && tab === 'story' && (
         <>
-          <Summary run={run} events={events} />
+          <Next api={api} run={run} />
+          <Summary run={run} runs={state.runs} events={events} sid={state.sid!} />
           <Pinned events={events} />
           <Story run={run} events={events} onReview={() => setTab('review')} />
         </>
