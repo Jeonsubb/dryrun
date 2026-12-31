@@ -3,7 +3,11 @@ import { FAULTS, injectFault, planMatches, setLogInjection } from '../src/world/
 import { advance, health } from '../src/world/world.js';
 import { autoApprover } from '../src/runtime/harness.js';
 import type { ApprovalRequest } from '../src/runtime/context.js';
+import { MemoryJournal } from '../src/runtime/journal.js';
+import { LlmRouter } from '../src/runtime/llm/router.js';
 import type { LlmProvider } from '../src/runtime/llm/types.js';
+import { offlinePlanner } from '../src/runtime/offline.js';
+import { Session } from '../src/server/sessions.js';
 import { brokenWorld, ofType, runOn } from './helpers.js';
 
 describe('every fault in the catalog, start to finish (offline planner)', () => {
@@ -197,6 +201,23 @@ describe('people stay in charge', () => {
     const { outcome, world } = await runOn(brokenWorld('psp_brownout'), { mode: 'supervised', approvals: autoApprover(() => false) });
     expect(outcome.status).toBe('escalated');
     expect(world.changes.some((c) => c.actor === 'dryrun')).toBe(false);
+  });
+
+  it('takes no answer for a no', async () => {
+    const limits = { maxSessions: 1, sessionIdleMs: 60_000, maxRunsPerSession: 5, approvalTimeoutMs: 20, runCalls: 40, runTokens: 200_000 };
+    const s = new Session(new MemoryJournal(), new LlmRouter({ providers: [], offline: offlinePlanner }), limits, { manual: true });
+    s.listeners.add(() => {});
+    s.inject('psp_brownout');
+    let asked = 0;
+    for (let n = 0; n < 4000 && s.runs[0]?.outcome == null; n++) {
+      s.tick();
+      if ((s.initFrame() as { init: { approval: unknown } }).init.approval) asked += 1;
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    expect(asked).toBeGreaterThan(0);
+    expect(s.runs[0]!.outcome!.status).toBe('escalated');
+    expect(s.world.changes.some((c) => c.actor === 'dryrun')).toBe(false);
+    s.close();
   });
 
   it('only recommends in observe mode', async () => {

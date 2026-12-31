@@ -486,6 +486,33 @@ describe('model router', () => {
     expect(atOnce).toBe(1);
   });
 
+  it('gives up on a provider that hangs, leaves it alone for a while, and asks it again later', async () => {
+    let clock = 0;
+    let hung = 0;
+    const hangs: LlmProvider = {
+      id: 'hangs',
+      models: { fast: 'm', smart: 'm' },
+      rpm: 1000,
+      call: ({ signal }) =>
+        new Promise((_, fail) => {
+          hung += 1;
+          signal.addEventListener('abort', () => fail(new Error('aborted')));
+        }),
+    };
+    const backup = provider('q', ['ok']);
+    const r = new LlmRouter({ providers: [hangs, backup], offline: () => 'offline', sleep: async () => {}, now: () => clock, timeoutMs: { fast: 20, smart: 20 } });
+    const first = await r.complete(req);
+    expect(first.provider).toBe('q');
+    expect(first.attempts[0]!.error).toMatch(/timeout/);
+    while (r.describe()[0]!.circuit === 'closed') await r.complete(req);
+    const before = hung;
+    expect((await r.complete(req)).attempts[0]!.error).toMatch(/circuit open/);
+    expect(hung).toBe(before);
+    clock += 31_000;
+    await r.complete(req);
+    expect(hung).toBeGreaterThan(before);
+  });
+
   it('switches to the offline planner when the run budget is spent', async () => {
     const p = provider('p', ['ok']);
     const res = await router([p]).complete(req, { budget: { calls: 3, tokens: 0, maxCalls: 3, maxTokens: 1000 } });
