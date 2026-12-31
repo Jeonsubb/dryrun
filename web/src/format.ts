@@ -42,7 +42,22 @@ export function say(a: Action): string {
 }
 
 export const raw = (a: Action) => `${a.name}(${Object.entries(a.args ?? {}).map(([k, x]) => `${k}=${JSON.stringify(x)}`).join(', ')})`;
-export const sayPlan = (plan: Action[]) => (plan.length === 0 ? 'Do nothing' : plan.map(say).join(' + '));
+const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+/** A plan in words. Services that are scaled to the same size are named together. */
+export function sayPlan(plan: Action[]): string {
+  if (plan.length === 0) return 'Do nothing';
+  const parts: string[] = [];
+  const done = new Set<unknown>();
+  for (const a of plan) {
+    if (a.name !== 'scale_service') parts.push(say(a));
+    else if (!done.has(a.args?.replicas)) {
+      done.add(a.args?.replicas);
+      parts.push(`Scale ${and(plan.filter((x) => x.name === 'scale_service' && x.args?.replicas === a.args?.replicas).map((x) => v(x.args?.service)))} to ${v(a.args?.replicas)}`);
+    }
+  }
+  return parts.join(' + ');
+}
 export const rawPlan = (plan: Action[]) => plan.map(raw).join('\n');
 
 /** Replaces calls like `truncate_queue(queue="orders")` inside a sentence with the plain wording. */

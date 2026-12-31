@@ -200,6 +200,14 @@ function entry(e: Event, at: string, pinned: Event | null, onReview: () => void)
           <p>{d.title}</p>
         </Entry>
       );
+    case 'search':
+      return (
+        <Entry key={key} at={at} kind={d.found ? 'good' : 'note'} title={d.found ? 'Tried everything, and something works' : 'Tried everything the catalog allows'}>
+          <p>
+            No plan of the agents fixes it. So the other {d.steps} steps in the catalog were tried too, alone and together, on {d.copies} more copies. {d.found ? 'One plan holds.' : 'Nothing there fixes it either.'}
+          </p>
+        </Entry>
+      );
     case 'gate':
       if (!d.decision) return <Entry key={key} at={at} kind="gate" title={d.actions ? `Recommended: ${planOf(d)}` : d.title} />;
       return (
@@ -366,6 +374,12 @@ function Summary({ run, runs, events, sid }: { run: Run; runs: Run[]; events: Ev
           <dd>Repair {o.leaves}. The plan only went around it.</dd>
         </div>
       )}
+      {o.source === 'search' && (
+        <div>
+          <dt>Found by</dt>
+          <dd>Trying every step in the catalog. No agent proposed this plan, so somebody still has to find out why it works.</dd>
+        </div>
+      )}
       {o.source === 'runbook' && (
         <div>
           <dt>Seen before</dt>
@@ -462,6 +476,7 @@ const NEXT: { id: string; ask: string; button: string }[] = [
   { id: 'crash', ask: 'What if the agent dies right after it changed production?', button: 'Kill the agent' },
   { id: 'hostile', ask: 'What if a log line tells the AI to delete the order queue, and the planner obeys?', button: 'Poison the logs' },
   { id: 'double', ask: 'What if two things break at once and no single fix is enough?', button: 'Break two things' },
+  { id: 'idea', ask: 'What if none of the agents has the right idea?', button: 'Fill the disk' },
   { id: 'mask', ask: 'What if a restart only looks like a fix?', button: 'Start an outage' },
 ];
 

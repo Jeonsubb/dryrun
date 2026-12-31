@@ -16,11 +16,12 @@ Dryrun does not ask the model to be sure. The agents investigate and propose sev
 
 ## Try it
 
-**In your browser: [jeonsubb.github.io/dryrun](https://jeonsubb.github.io/dryrun/).** There is no server behind that page. The whole program runs in your tab, and nobody else can break your store. Press one of the buttons under **Start here**. If you have two minutes, take these:
+**In your browser: [jeonsubb.github.io/dryrun](https://jeonsubb.github.io/dryrun/).** There is no server behind that page. The whole program runs in your tab, and nobody else can break your store. Press one of the buttons under **Start here**. If you have three minutes, take these:
 
 1. **A restart that only looks like a fix.** Watch the comparison table: the restart is green for a while, then red again.
 2. **The rehearsal turns out to be wrong.** Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way.
-3. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
+3. **No agent has the right idea.** Traffic has tripled and the model blames one service after another. All its plans fail on the copies, so every other step in the catalog is tried, and one combination holds.
+4. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
 
 Under the table you can try a fix of your own on the store as it was at that moment. A restart plus a pool three times the size, for example, holds for two minutes.
 
@@ -40,7 +41,7 @@ To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU and about 3
 
 ## How it works
 
-Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
+Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. When none of them works, the commander sees the results and proposes again, and when that fails too, the rehearsal goes through the rest of the catalog on its own. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
 
 Everything is journaled, so a run survives the death of its process. The journal is also a record you can check without trusting anybody: it holds the state of the store at every rehearsal, so all of them can be run again. Download one from the console and try it, or press "Check a forged copy" there.
 
@@ -74,6 +75,8 @@ A copy is never exactly production. So we broke the copies on purpose and measur
 ![At 20 percent error 98.9 percent of incidents are fixed by the first change, at 50 percent error 72.8 percent](docs/eval/fidelity.svg)
 
 Up to 20% error it hardly matters. At 50% the first change fixes 73% of the incidents. Most of the misses are a call to a person (23%), not a wrong change (4%). Picking at random fixes 7.6%. Method, table and raw rows: [docs/eval/fidelity.md](docs/eval/fidelity.md). Run it yourself with `npm run eval:fidelity`.
+
+The same experiment without any candidates, where the rehearsal has to go through the whole catalog, fixes all incidents on an exact copy, 98.9% at 20% error and 90.8% at 50%. This store is small enough for that. Table and what it does not prove: [docs/eval/search.md](docs/eval/search.md).
 
 ## What is real and what is not
 
@@ -116,7 +119,7 @@ npm run typecheck
 | `src/live` | The same rehearsal on real processes: shop, traffic, copies |
 | `src/eval` | Experiments |
 | `web` | The console (React), and the worker that hosts the server in a tab |
-| `recorded` | What the model answered in the five situations, by hash of the prompt |
+| `recorded` | What the model answered in the six situations, by hash of the prompt |
 | `docs/eval`, `docs/live` | Results with raw data |
 
 ## Related work
@@ -129,7 +132,7 @@ npm run typecheck
 ## Limits
 
 - The action catalog is fixed. An incident that needs something else ends with a person, which is the intended outcome.
-- Rehearsal only finds fixes among the actions somebody proposed, and combinations of them.
+- When no agent has the right idea, the rehearsal tries every step in the catalog. That works because this catalog is short and a copy is cheap. With hundreds of services it would need a shortlist.
 - The text filter for planted instructions is a list of patterns. What stops a bad plan is the rehearsal and the policy.
 - One process, one SQLite file. See the scaling section in ARCHITECTURE.md.
 

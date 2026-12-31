@@ -3,6 +3,7 @@
  *
  *   npm run eval:fidelity -- --seeds 8
  *   npm run eval:fidelity -- --chart        redraw the chart from the saved rows
+ *   npm run eval:fidelity -- --search       no candidates at all: the rehearsal has to search the catalog
  *
  * No model takes part. The planner is replaced by a shuffled list of ten candidate
  * actions in which the right ones are hidden among wrong ones, so the result says
@@ -169,6 +170,56 @@ function chart(rows: Row[], levels: number[], chancePct: number): string {
 if (args.includes('--chart')) {
   const saved = JSON.parse(readFileSync(path.join(outDir, 'fidelity.json'), 'utf8')) as { errors: number[]; chance: { hits: number; of: number }; rows: Row[] };
   writeFileSync(path.join(outDir, 'fidelity.svg'), chart(saved.rows, saved.errors, (saved.chance.hits / saved.chance.of) * 100));
+  process.exit(0);
+}
+
+if (args.includes('--search')) {
+  /**
+   * The agents left out altogether. Nobody proposes anything, so the rehearsal goes through every
+   * step the catalog allows. It shows what the store gets back when every model is wrong, and why
+   * that is not enough: the catalog of this store is small and a copy takes milliseconds.
+   */
+  const found: { scenario: string; group: Group; seed: number; errorPct: number; result: Result; plan: string[]; around: boolean; steps: number; copies: number; ms: number }[] = [];
+  for (const s of SCENARIOS) {
+    for (let i = 0; i < seeds; i++) {
+      const seed = 101 + i * 37;
+      const prod = setUp(s, seed);
+      for (const errorPct of errors) {
+        const skew = randomSkew({ rngState: hash(`${s.id}:${seed}:${errorPct}`) }, errorPct / 100);
+        const r = rehearse(prod, [], { skew, search: true });
+        const b = r.chosen;
+        found.push({ scenario: s.id, group: s.group, seed, errorPct, result: b ? outcome(prod, b.plan) : 'no change', plan: (b?.plan ?? []).map(describeAction), around: !!b && (b.containment || b.leaves !== null), steps: r.searched?.steps ?? 0, copies: r.rehearsals, ms: r.wallMs });
+      }
+    }
+    console.log(`${s.id.padEnd(36)} ${errors.map((e) => `${e}%: ${found.filter((r) => r.scenario === s.id && r.errorPct === e && r.result === 'fixed').length}`).join('  ')}  of ${seeds}`);
+  }
+  const pct = (n: number, d: number) => `${((n / d) * 100).toFixed(1)}%`;
+  const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+  const table = ['| Copy is off by up to | Fixed by the first change | Goes around the cause | Wrong change made | No change, human called | Copies (median) |', '| --- | --- | --- | --- | --- | --- |'];
+  for (const e of errors) {
+    const r = found.filter((x) => x.errorPct === e);
+    const n = (k: Result) => pct(r.filter((x) => x.result === k).length, r.length);
+    table.push(`| ${e}% | ${n('fixed')} | ${pct(r.filter((x) => x.result === 'fixed' && x.around).length, r.length)} | ${n('wrong change')} | ${n('no change')} | ${median(r.map((x) => x.copies))} |`);
+  }
+  console.log(`\n${table.join('\n')}\n\n${Math.round(median(found.map((x) => x.ms)))} ms per incident (median), ${Math.round(Math.max(...found.map((x) => x.ms)))} ms at most`);
+  mkdirSync(outDir, { recursive: true });
+  const at = new Date().toISOString();
+  writeFileSync(path.join(outDir, 'search.json'), JSON.stringify({ generatedAt: at, seeds, errors, rows: found }, null, 1));
+  writeFileSync(
+    path.join(outDir, 'search.md'),
+    `# What if no agent has the right idea?
+
+Generated ${at} by \`npm run eval:fidelity -- --search --seeds ${seeds}\`. Raw rows: [search.json](search.json).
+
+The agents are left out altogether. In ${SCENARIOS.length} incidents with ${seeds} random seeds each the rehearsal gets no plan and has to search: every step the catalog allows, alone and in combinations. As in the [fidelity experiment](fidelity.md) the copy is wrong on purpose, and the plan it picks is applied to the real environment and judged there ten minutes later.
+
+${table.join('\n')}
+
+"Goes around the cause" is the part of the fixed incidents in which the plan leaves something broken behind, such as a payment provider that still rejects the key, or is a stopgap.
+
+This store has about ${median(found.map((x) => x.steps))} possible steps and a copy of it takes ${Math.round(median(found.map((x) => x.ms / x.copies)))} ms. That is why searching works at all. With real processes a copy takes seconds to minutes, and a real catalog is longer. There the agents decide what is worth a copy, and only they can say why a plan works. So the search comes last, and in supervised mode a person has to agree to what it finds.
+`,
+  );
   process.exit(0);
 }
 

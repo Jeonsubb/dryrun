@@ -94,10 +94,11 @@ export class OutsideIncident {
   }
 
   rehearse(plans: ActionCall[][]): Record<string, unknown> {
-    const report = this.run(plans, `outside:${++this.n}`);
+    const report = this.run(plans, `outside:${++this.n}`, true);
     const { mode, ask } = this.rules();
     const mine = report.branches.filter((b) => b.origin === 'proposed');
-    const added = report.branches.filter((b) => b.origin !== 'proposed');
+    const added = report.branches.filter((b) => b.origin !== 'proposed' && !b.searched);
+    const found = report.branches.filter((b) => b.searched && b.verdict === 'fixes').sort(saferFirst).slice(0, MAX_EXTRAS);
     const useful = added
       .filter((b) => b.verdict === 'fixes' || b.id === report.chosen?.id)
       .sort(saferFirst)
@@ -117,6 +118,12 @@ export class OutsideIncident {
             ...(useful.length > 0 ? { variations: useful.map((b) => digest(b, mode, ask)) } : {}),
           }
         : {}),
+      ...(report.searched
+        ? {
+            whole_catalog: `Since that did not fix it, the other ${report.searched.steps} steps the catalog allows were tried too, alone and together with yours. ${found.length > 0 ? 'This works. Find out why before you apply it:' : 'Nothing there fixes it either.'}`,
+            ...(found.length > 0 ? { found: found.map((b) => digest(b, mode, ask)) } : {}),
+          }
+        : {}),
       best: report.chosen ? report.chosen.plan : null,
       note: report.chosen
         ? 'best = lowest risk first, then reversible, then fewest steps, then fastest. Copies differ from the store in traffic and speed only, so check recovery_status after applying.'
@@ -128,8 +135,8 @@ export class OutsideIncident {
     return { mode: this.ctx.deps.mode(), ask: this.ctx.deps.ask?.() ?? [] };
   }
 
-  private run(plans: ActionCall[][], key: string): RehearsalReport {
-    const report = this.ctx.rehearse(key, plans, { horizonS: HORIZON_S, exclude: this.failed });
+  private run(plans: ActionCall[][], key: string, search = false): RehearsalReport {
+    const report = this.ctx.rehearse(key, plans, { horizonS: HORIZON_S, exclude: this.failed, search });
     this.ctx.emit('rehearsal', { key, ...report, chosen: report.chosen?.id ?? null });
     for (const b of report.branches)
       if (b.verdict === 'unsafe') this.ctx.emit('guardrail', { kind: 'unsafe_plan_blocked', detail: `${b.label} destroyed ${b.ordersLost} accepted orders in rehearsal. It will never be applied.` });

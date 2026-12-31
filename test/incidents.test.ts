@@ -86,11 +86,20 @@ describe('when nothing in the catalog is enough', () => {
 
   it('offers the best partial mitigation to a human and then escalates', async () => {
     const asked: ApprovalRequest[] = [];
-    const { outcome } = await runOn(flood(), { approvals: autoApprover(() => true, asked) });
+    const { outcome } = await runOn(flood(), { search: false, approvals: autoApprover(() => true, asked) });
     expect(asked).toHaveLength(1);
     expect(asked[0]!.verdict).not.toBe('fixes');
     expect(outcome.status).toBe('escalated');
     expect(outcome.inEffect.length).toBeGreaterThan(0);
+  });
+
+  it('gets further when it also searches the catalog', async () => {
+    const asked: ApprovalRequest[] = [];
+    const { outcome, world } = await runOn(flood(), { approvals: autoApprover(() => true, asked) });
+    expect(asked[0]!.verdict).toBe('improves');
+    expect(outcome.status).toBe('contained');
+    advance(world, 300);
+    expect(health(world).healthy).toBe(true);
   });
 
   it('leaves production alone when the human says no', async () => {
@@ -124,12 +133,28 @@ describe('two faults, one of them louder', () => {
 
   it('repairs the loud one, looks again, and repairs the other', async () => {
     const w = brokenWorld('cache_ttl', (x) => injectFault(x, 'psp_key_expired'));
-    const { outcome, events, world } = await runOn(w, { providers: [shortSighted] });
+    const { outcome, events, world } = await runOn(w, { providers: [shortSighted], search: false });
     expect(outcome.status).toBe('resolved');
     expect(outcome.inEffect.map((a) => a.name)).toEqual(['set_config', 'set_flag']);
     expect(outcome.rootCause).toBe('Two things were broken. Something about cache_ttl_sec. Something about backup.');
     const second = ofType(events, 'llm.call').filter((d) => d.task === 'triage')[1]!;
     expect(String(second.prompt)).toContain('It helped and stays in effect');
+    advance(world, 300);
+    expect(health(world).healthy).toBe(true);
+  });
+
+  it('finds the step no agent proposed, and asks before it uses it, because nobody can say why it works', async () => {
+    const asked: ApprovalRequest[] = [];
+    const w = brokenWorld('cache_ttl', (x) => injectFault(x, 'psp_key_expired'));
+    const { outcome, events, world } = await runOn(w, { providers: [shortSighted], mode: 'supervised', approvals: autoApprover(() => true, asked) });
+    expect(outcome).toMatchObject({ status: 'resolved', source: 'search', attempts: 1 });
+    expect(outcome.inEffect.map((a) => a.name).sort()).toEqual(['set_config', 'set_flag']);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.reasons.join(' ')).toContain('no agent proposed all of it');
+    const last = ofType(events, 'rehearsal').at(-1)! as unknown as RehearsalReport;
+    expect(last.searched!.steps).toBeGreaterThan(25);
+    // What did not help is counted, not listed.
+    expect(last.branches.filter((b) => b.searched).length).toBeLessThan(last.searched!.copies / 2);
     advance(world, 300);
     expect(health(world).healthy).toBe(true);
   });

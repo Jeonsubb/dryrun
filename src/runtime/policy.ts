@@ -73,6 +73,7 @@ export function decide(branch: BranchResult, mode: Mode, ask: readonly Part[] = 
   if (branch.addedReplicas > MAX_ADDED_REPLICAS) reasons.push(`cost guardrail: adds ${branch.addedReplicas} replicas (limit ${MAX_ADDED_REPLICAS})`);
   if (branch.containment) reasons.push('stopgap that changes how payments are taken: a human has to agree');
   if (mode === 'supervised' && tier === 2) reasons.push('tier 2 action in supervised mode');
+  if (mode === 'supervised' && branch.searched) reasons.push('no agent proposed all of it. It was found by trying every step in the catalog, so nobody has said why it works');
   const reserved = touches(branch.plan).filter((p) => ask.includes(p));
   if (reserved.length > 0) reasons.push(`it touches ${reserved.join(' and ')}, where a person always decides`);
   if (reasons.length > 0) {

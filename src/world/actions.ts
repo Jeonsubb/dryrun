@@ -327,6 +327,34 @@ export const PROPOSABLE: ActionName[] = [
   'truncate_queue',
 ];
 
+/**
+ * Every single step the catalog allows right now. It is made only from what anybody on call can
+ * look up: the current settings, the change log and the message that keeps failing. Steps that
+ * destroy data are left out, and so are restarts: a slow leak looks fixed for a while after one.
+ */
+export function everyStep(w: World): ActionCall[] {
+  const steps: ActionCall[] = [];
+  const earlier = (target: string) => w.changes.filter((c) => c.kind === 'config' && c.target === target).map((c) => Number(/: (\S+) -> /.exec(c.detail)?.[1]));
+  for (const service of SERVICE_IDS) {
+    const s = w.services[service];
+    if (previousVersion(w, service)) steps.push({ name: 'rollback_deploy', args: { service } });
+    for (const times of [2, 3]) if (s.replicas * times <= 10) steps.push({ name: 'scale_service', args: { service, replicas: s.replicas * times } });
+    for (const [key, now] of Object.entries(s.config)) {
+      const values: unknown[] = typeof now === 'number' ? [...earlier(`${service}.${key}`), now * 2, Math.ceil(now / 2)].filter((v) => Number.isFinite(v)) : typeof now === 'boolean' ? [!now] : [];
+      for (const value of new Set(values)) if (value !== now) steps.push({ name: 'set_config', args: { service, key, value } });
+    }
+  }
+  for (const [flag, now] of Object.entries(w.flags)) {
+    steps.push({ name: 'set_flag', args: { flag, value: typeof now === 'boolean' ? !now : now === 'primary' ? 'backup' : 'primary' } });
+  }
+  if (w.queue.poisonSeq === w.queue.headSeq && w.queue.poisonDeliveries > 0) steps.push({ name: 'quarantine_message', args: { queue: 'orders', message_id: messageId(w.queue.headSeq) } });
+  for (const name of Object.keys(w.certs)) steps.push({ name: 'renew_cert', args: { name } });
+  for (const name of Object.keys(w.secrets)) steps.push({ name: 'rotate_secret', args: { name } });
+  steps.push({ name: 'create_index', args: { index: 'products_description_trgm_idx' } });
+  steps.push({ name: 'purge_logs', args: { target: 'db' } });
+  return steps;
+}
+
 export function isActionName(name: string): name is ActionName {
   return Object.prototype.hasOwnProperty.call(ACTIONS, name);
 }

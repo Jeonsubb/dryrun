@@ -1,5 +1,5 @@
 /**
- * Records what a model answers in the five situations under "Start here", so that the
+ * Records what a model answers in the six situations under "Start here", so that the
  * demo can play them back without a key (src/runtime/llm/recorded.ts).
  *
  *   LLM_BASE_URL=http://localhost:8812/v1 LLM_MODEL=... npm run record -- --model "Qwen3.5 9B" --machine "a laptop"

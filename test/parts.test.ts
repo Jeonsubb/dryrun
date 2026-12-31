@@ -400,6 +400,8 @@ describe('structured output', () => {
     const one = (name: string) => ({ rationale: name, actions: [{ name, args: {} }] });
     const nested = parseWith(DiagnoseSchema, JSON.stringify({ root_cause: 'x', confidence: 1, plans: [{ ...one('a'), follow_up: [one('b')] }, { analysis: 'y', plans: [one('c')] }] }));
     expect(nested.ok && nested.value.plans.map((p) => p.actions[0]!.name)).toEqual(['a', 'b', 'c']);
+    const flat = parseWith(DiagnoseSchema, JSON.stringify({ root_cause: 'x', confidence: 1, plans: [{ rationale: '', actions: [{ name: 'purge_logs', target: 'db', reason: 'space' }] }] }));
+    expect(flat.ok && flat.value.plans[0]!.actions).toEqual([{ name: 'purge_logs', args: { target: 'db' } }]);
   });
 
   it('does not throw a good diagnosis away because a side list is malformed', () => {

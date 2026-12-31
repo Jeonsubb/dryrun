@@ -15,8 +15,8 @@
  * differences between branches come from the plans; that noise is not the noise
  * production will see, so the prediction can be off and has to be verified.
  */
-import { ActionError, actionKey, applyAction, describeAction, typedCall, validateAction, type ActionCall, type Tier } from '../world/actions.js';
-import { ALERT_RULES, advance, applySkew, forkForRehearsal, pagingAlerts, skewOf, windowAvg, type Skew, type World } from '../world/world.js';
+import { ActionError, actionKey, applyAction, describeAction, everyStep, typedCall, validateAction, type ActionCall, type Tier } from '../world/actions.js';
+import { ALERT_RULES, advance, applySkew, forkForRehearsal, pagingAlerts, skewOf, windowAvg, type ServiceId, type Skew, type World } from '../world/world.js';
 
 export type Verdict = 'fixes' | 'relapses' | 'improves' | 'no_effect' | 'worsens' | 'unsafe' | 'invalid';
 
@@ -26,6 +26,8 @@ export interface BranchResult {
   label: string;
   /** Where the plan came from: proposed by an agent, or built by the rehearsal engine itself. */
   origin: 'proposed' | 'single' | 'composed' | 'minimized' | 'baseline' | 'comparison';
+  /** True when no agent proposed one of its steps: it was found by trying the whole catalog. */
+  searched: boolean;
   verdict: Verdict;
   /** Why the plan could not be rehearsed (invalid arguments, failed precondition). */
   error: string | null;
@@ -80,6 +82,11 @@ export interface RehearsalReport {
    * plans and never picked: a slow leak can look fixed for as long as the horizon lasts.
    */
   comparison: BranchResult | null;
+  /**
+   * Set when nothing that was proposed fixes the incident and the whole catalog was tried: how many
+   * more steps there were, and how many copies it took. Only what helped is listed in `branches`.
+   */
+  searched: { steps: number; copies: number } | null;
   rehearsals: number;
   wallMs: number;
 }
@@ -98,6 +105,8 @@ export interface RehearsalOptions {
   skew?: Skew | null;
   /** Also run a plain restart of the service the plan touches, for comparison. */
   compare?: boolean;
+  /** Try every step of the catalog when nothing that was proposed fixes the incident. */
+  search?: boolean;
 }
 
 const DEFAULTS = {
@@ -110,6 +119,7 @@ const DEFAULTS = {
   stress: 0.15,
   skew: null as Skew | null,
   compare: false,
+  search: false,
 };
 
 /** The deliberately wrong copies. */
@@ -121,6 +131,8 @@ const STRESS: { what: string; skew: (off: number) => Skew }[] = [
 ];
 /** At most this many plans are run on the wrong copies. */
 const MAX_STRESSED = 6;
+/** Copies the search through the whole catalog may use, on top of `maxRehearsals`. */
+const SEARCH_COPIES = 240;
 
 const OBJECTIVE_RULES = ALERT_RULES.filter((r) => r.severity === 'page');
 
@@ -297,6 +309,7 @@ function runBranch(
     error: null,
     maxTier,
     reversible,
+    searched: false,
     containment: plan.some(isContainment),
     leaves: goesAround(source, plan),
     addedReplicas: 0,
@@ -373,6 +386,8 @@ export const TRIED_PART = 'contains a plan that did not hold in production, and 
  *  - tries each distinct action on its own, so the effect of every step is known;
  *  - when nothing fixes the incident, extends the most helpful plan one action at a
  *    time (and tries pairs when no single action helps at all);
+ *  - when that is not enough either, does the same with every other step of the catalog. A copy
+ *    costs milliseconds, and the right step may be the one no agent thought of;
  *  - when a multi-step plan fixes it, drops the steps that turn out to be unnecessary.
  */
 export function rehearse(world: World, plans: ActionCall[][], options: RehearsalOptions = {}): RehearsalReport {
@@ -384,7 +399,10 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
   const branches: BranchResult[] = [];
   const done = new Map<string, BranchResult>();
   const excluded = new Set(o.exclude);
-  const budgetLeft = () => branches.length + 1 < o.maxRehearsals;
+  let budget = o.maxRehearsals;
+  const budgetLeft = () => branches.length + 1 < budget;
+  /** Steps of the catalog no agent proposed. */
+  const unproposed = new Set<string>();
 
   /** The parts of a plan that were applied to production before, as a whole plan of their own, and did not hold. */
   const failedParts = (plan: ActionCall[]): ActionCall[][] =>
@@ -401,6 +419,7 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
     let r = runBranch(world, plan, o, baseline, nextId++, origin);
     if (excluded.has(key)) r = { ...r, verdict: 'invalid', error: TRIED };
     else if (r.verdict === 'fixes' && failedParts(plan).some(fixesAlone)) r = { ...r, verdict: 'invalid', error: TRIED_PART };
+    r.searched = plan.some((c) => unproposed.has(actionKey(c)));
     done.set(key, r);
     branches.push(r);
     return r;
@@ -439,36 +458,40 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
   };
   const fixing = () => branches.filter((b) => b.verdict === 'fixes').sort(saferFirst);
 
-  if (fixing().length === 0) {
-    // Coupled bottlenecks: no single scale-out helps until all of them are applied,
-    // so try each kind of action as one combined step.
-    const byName = new Map<string, ActionCall[]>();
+  const byLoss = (a: BranchResult, b: BranchResult) => a.loss - b.loss || a.id - b.id;
+
+  /** Coupled bottlenecks: no single scale-out helps until all of them are applied, so try steps of one kind as one step. */
+  const together = (kind: (c: ActionCall) => string | null): void => {
+    const kinds = new Map<string, ActionCall[]>();
     for (const c of pool.filter(usable)) {
-      const group = byName.get(c.name) ?? [];
+      const k = kind(c);
+      if (k === null) continue;
+      const group = kinds.get(k) ?? [];
       if (!group.some((g) => conflictKey(g) === conflictKey(c))) group.push(c);
-      byName.set(c.name, group);
+      kinds.set(k, group);
     }
-    for (const group of byName.values()) {
+    for (const group of kinds.values()) {
       if (group.length >= 2 && group.length <= o.maxPlanSize) run(group, 'composed');
     }
-  }
+  };
 
-  if (fixing().length === 0) {
-    // Extend the most helpful plan one action at a time.
-    let current: BranchResult | null = branches.filter(helps).sort((a, b) => a.loss - b.loss || a.id - b.id)[0] ?? null;
-    if (!current) {
-      // No single step helps (coupled bottlenecks): try pairs.
-      const cands = pool.filter(usable).slice(0, 7);
-      let bestPair: BranchResult | null = null;
-      for (let i = 0; i < cands.length; i++) {
-        for (let j = i + 1; j < cands.length; j++) {
-          if (conflictKey(cands[i]!) === conflictKey(cands[j]!)) continue;
-          const r = run([cands[i]!, cands[j]!], 'composed');
-          if (r && (r.verdict === 'fixes' || helps(r)) && (!bestPair || r.loss < bestPair.loss)) bestPair = r;
-        }
+  /** No single step helps (coupled bottlenecks): try pairs. */
+  const bestPair = (): BranchResult | null => {
+    const cands = pool.filter(usable).slice(0, 7);
+    let best: BranchResult | null = null;
+    for (let i = 0; i < cands.length; i++) {
+      for (let j = i + 1; j < cands.length; j++) {
+        if (conflictKey(cands[i]!) === conflictKey(cands[j]!)) continue;
+        const r = run([cands[i]!, cands[j]!], 'composed');
+        if (r && (r.verdict === 'fixes' || helps(r)) && (!best || r.loss < best.loss)) best = r;
       }
-      current = bestPair;
     }
+    return best;
+  };
+
+  /** Extends a plan that helps, one action at a time, as long as that makes it better. */
+  const extend = (from: BranchResult | null): void => {
+    let current = from;
     while (current && current.verdict !== 'fixes' && current.plan.length < o.maxPlanSize && budgetLeft()) {
       const taken = new Set(current.plan.map(conflictKey));
       let best: BranchResult | null = null;
@@ -488,21 +511,42 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
       if (!best || (best.verdict !== 'fixes' && best.loss >= current.loss - 0.005)) break;
       current = best;
     }
+  };
+
+  if (fixing().length === 0) together((c) => c.name);
+  if (fixing().length === 0) extend(branches.filter(helps).sort(byLoss)[0] ?? bestPair());
+
+  let searched: RehearsalReport['searched'] = null;
+  if (o.search && fixing().length === 0 && baseline.timeToRecoverS === null) {
+    const from = branches.length;
+    budget += SEARCH_COPIES;
+    const steps = everyStep(world).filter((c) => !poolSeen.has(actionKey(c)));
+    for (const c of steps) unproposed.add(actionKey(c));
+    for (const c of steps) run([c], 'single');
+    pool.push(...steps);
+    // Everything twice as large, and everything three times as large.
+    if (fixing().length === 0) together((c) => (c.name === 'scale_service' ? String(Number(c.args.replicas) / world.services[c.args.service as ServiceId]!.replicas) : null));
+    // The step that helps most is not always part of the fix.
+    for (const start of branches.filter(helps).sort(byLoss).slice(0, 3)) if (fixing().length === 0) extend(start);
+    searched = { steps: steps.length, copies: branches.length - from };
   }
 
-  let chosen: BranchResult | null = fixing()[0] ?? null;
-  // Drop steps the rehearsal shows are not needed: fewer changes in production is less risk.
-  while (chosen && chosen.plan.length > 1 && budgetLeft()) {
-    let smaller: BranchResult | null = null;
-    for (let i = 0; i < chosen.plan.length; i++) {
-      const without = chosen.plan.filter((_, j) => j !== i);
-      const r = run(without, 'minimized');
-      if (r && r.verdict === 'fixes' && (!smaller || saferFirst(r, smaller) < 0)) smaller = r;
+  /** Drops steps the rehearsal shows are not needed: fewer changes in production is less risk. */
+  const minimize = (plan: BranchResult | null): void => {
+    let current = plan;
+    while (current && current.plan.length > 1 && budgetLeft()) {
+      let smaller: BranchResult | null = null;
+      for (let i = 0; i < current.plan.length; i++) {
+        const without = current.plan.filter((_, j) => j !== i);
+        const r = run(without, 'minimized');
+        if (r && r.verdict === 'fixes' && (!smaller || saferFirst(r, smaller) < 0)) smaller = r;
+      }
+      current = smaller;
     }
-    if (!smaller) break;
-    chosen = smaller;
-  }
-  chosen = fixing()[0] ?? chosen;
+  };
+  minimize(fixing()[0] ?? null);
+  if (searched) for (const b of fixing().filter((x) => x.origin === 'composed').slice(0, 3)) minimize(b);
+  let chosen: BranchResult | null = fixing()[0] ?? null;
 
   // Run the plans that work on copies that are wrong on purpose, safest plan first, until
   // one holds on all of them. The runner-up is always tested too: it is the next offer.
@@ -533,14 +577,18 @@ export function rehearse(world: World, plans: ActionCall[][], options: Rehearsal
     }
   }
 
+  // What the search found no use for is counted, not listed.
+  const close = new Set(branches.filter((b) => b.searched && helps(b)).sort((a, b) => a.loss - b.loss || a.id - b.id).slice(0, 4));
+
   return {
     forkedAtT: world.t,
     horizonS: o.horizonS,
     before,
     baseline,
-    branches,
+    branches: branches.filter((b) => !b.searched || b.verdict === 'fixes' || close.has(b)),
     chosen,
     comparison,
+    searched,
     rehearsals: branches.length + 1 + extra,
     wallMs: Math.round((performance.now() - started) * 10) / 10,
   };

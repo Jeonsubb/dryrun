@@ -143,6 +143,13 @@ export const SCENARIOS: { id: string; title: string; blurb: string; faults: stri
     faults: ['slow_query', 'bad_timeout'],
     chaos: [],
   },
+  {
+    id: 'idea',
+    title: 'No agent has the right idea',
+    blurb: 'Three times the usual traffic. More servers for one service change nothing.',
+    faults: ['traffic_surge'],
+    chaos: [],
+  },
 ];
 
 interface ActiveRun {

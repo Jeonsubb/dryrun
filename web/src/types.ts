@@ -106,6 +106,8 @@ export interface Branch {
   plan: Action[];
   label: string;
   origin: 'proposed' | 'single' | 'composed' | 'minimized' | 'baseline' | 'comparison';
+  /** True when no agent proposed one of its steps: it was found by trying the whole catalog. */
+  searched: boolean;
   verdict: 'fixes' | 'relapses' | 'improves' | 'no_effect' | 'worsens' | 'unsafe' | 'invalid';
   error: string | null;
   maxTier: number;

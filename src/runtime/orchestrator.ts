@@ -2,7 +2,8 @@
  * One incident, start to finish.
  *
  *   detect -> runbook memory -> triage -> specialists (parallel) -> diagnosis
- *          -> rehearsal (+ refinement) -> policy gate (+ human approval)
+ *          -> rehearsal (+ refinement, + a search through the whole catalog)
+ *          -> policy gate (+ human approval)
  *          -> apply with idempotency keys -> verify against the rehearsal
  *          -> undo when it did not hold -> review -> save the runbook
  *
@@ -41,7 +42,7 @@ export interface RunOutcome {
   rootCause: string;
   confidence: number;
   /** Where the applied plan came from. */
-  source: 'runbook' | 'diagnosis' | 'refinement' | 'rehearsal' | 'none';
+  source: 'runbook' | 'diagnosis' | 'refinement' | 'rehearsal' | 'search' | 'none';
   /** The plan that was picked (applied, or recommended in observe mode). */
   plan: ActionCall[];
   /** Actions still in effect in production when the run ended. */
@@ -120,8 +121,9 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
   /** What earlier attempts already repaired, when more than one thing was broken. */
   const repaired: string[] = [];
 
-  const doRehearse = async (key: string, plans: ActionCall[][], compare = false): Promise<RehearsalReport> => {
-    const report = await ctx.step(`rehearse:${key}`, () => ctx.rehearse(key, plans, { ...REHEARSAL, exclude: failedInProduction, compare }));
+  /** `search`: when these plans do not fix it, try everything else the catalog allows. */
+  const doRehearse = async (key: string, plans: ActionCall[][], { compare = false, search = false } = {}): Promise<RehearsalReport> => {
+    const report = await ctx.step(`rehearse:${key}`, () => ctx.rehearse(key, plans, { ...REHEARSAL, exclude: failedInProduction, compare, search }));
     ctx.note(`rehearsal:${key}`, 'rehearsal', { key, ...report, chosen: report.chosen?.id ?? null });
     for (const b of report.branches) {
       if (b.verdict === 'unsafe') {
@@ -234,7 +236,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       cause: match.cause,
       plan: planLabel(bound),
     });
-    const report = await doRehearse('memory', [bound], true);
+    const report = await doRehearse('memory', [bound], { compare: true });
     if (report.chosen) {
       fastReport = report;
       rootCause = match.cause;
@@ -289,7 +291,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       });
 
       // --- Rehearsal, and refinement when nothing fixes it --------------------------
-      report = await doRehearse(`${attempt}:1`, plans.map((p) => p.actions), true);
+      report = await doRehearse(`${attempt}:1`, plans.map((p) => p.actions), { compare: true });
       for (let round = 1; !report.chosen && round <= MAX_REFINE_ROUNDS; round++) {
         const tried = [...report.branches, ...(report.comparison ? [report.comparison] : [])].map((b) => b.label);
         const failed = report;
@@ -299,9 +301,20 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
         if (refined.plans.length === 0) break;
         plans.push(...refined.plans);
         source = 'refinement';
-        report = await doRehearse(`${attempt}:${round + 1}`, plans.map((p) => p.actions), true);
+        report = await doRehearse(`${attempt}:${round + 1}`, plans.map((p) => p.actions), { compare: true });
       }
-      if (report.chosen && report.chosen.origin !== 'proposed') source = 'rehearsal';
+      // --- Nobody had the right idea: try everything the catalog allows ------------------
+      if (!report.chosen && report.baseline.timeToRecoverS === null && ctx.deps.search !== false) {
+        const everything = await doRehearse(`${attempt}:search`, plans.map((p) => p.actions), { compare: true, search: true });
+        report = everything;
+        phase(`search:${attempt}`, 'search', everything.chosen ? `No plan of the agents fixes it, so every other step in the catalog was tried: ${everything.chosen.label} does.` : 'No plan of the agents fixes it, and no other step in the catalog does either.', { ...everything.searched, found: everything.chosen?.label ?? null });
+      }
+      if (report.chosen && report.chosen.origin !== 'proposed') source = report.chosen.searched ? 'search' : 'rehearsal';
+      if (source === 'search') {
+        // Every plan built on this cause failed, so it is a suspicion and nothing more.
+        rootCause = `Not established. The agents suspected: ${rootCause}`;
+        confidence = 0;
+      }
     }
 
     // --- It clears on its own: not changing production is the safest plan ------------
@@ -342,7 +355,7 @@ export async function runIncident(ctx: RunContext): Promise<RunOutcome> {
       picked = offer;
       predicted = offer.timeToRecoverS;
       if (!whyPlan || k > 0 || attempt > 1 || source !== 'runbook') {
-        whyPlan = `Of ${report.branches.length} rehearsed plans it was the safest one that recovered the service (tier ${offer.maxTier}, ${offer.reversible ? 'reversible' : 'not fully reversible'}, recovery predicted after ${offer.timeToRecoverS ?? '?'}s).`;
+        whyPlan = `Of ${report.branches.length} rehearsed plans it was the safest one that recovered the service (tier ${offer.maxTier}, ${offer.reversible ? 'reversible' : 'not fully reversible'}, recovery predicted after ${offer.timeToRecoverS ?? '?'}s).${offer.searched ? ' No agent proposed it. It was found by trying every step in the catalog.' : ''}`;
       }
       if (decision.decision === 'recommend_only') {
         phase(`recommend:${attempt}`, 'gate', `Observe mode: recommending ${offer.label}. Nothing was applied.`, { plan: offer.label, actions: offer.plan, recommended: true });

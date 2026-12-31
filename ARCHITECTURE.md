@@ -44,7 +44,7 @@ Eight roles, two model tiers. Triage, the five specialists and the scribe use th
 - **Claims need evidence.** Every tool result carries ids (`log:287`, `change:4`, `db:pool`). An agent has to cite them. A name read in a result (a message, a field) counts too when it can only mean one thing. What no tool returned in this run is dropped, and a claim without valid evidence is capped at 25% confidence.
 - **Arithmetic is done by code.** Whether a deploy came before or after the first failure decides a diagnosis, and small models get that subtraction wrong. So the tools say it in words: `40 s before the trouble began`. The start of the trouble is the first second an objective was missed, not the moment the alert fired. Metrics always reach back to before it. A 9B model on a laptop took eight minutes to ask for "the last 300 seconds", all of them were trouble by then, and it concluded that the failures were older than the release that caused them.
 - **Answers are typed.** Each role has a zod schema. An answer that does not parse is sent back once with the reason. If it fails again, that step falls back to the rule planner.
-- **When nothing fixes the incident**, the commander gets the rehearsal results as evidence ("restart: healthy for 45s, then broken again") and proposes again, at most twice.
+- **When nothing fixes the incident**, the commander gets the rehearsal results as evidence ("restart: healthy for 45s, then broken again") and proposes again, at most twice. If that does not help either, the rehearsal [searches the catalog](#when-no-agent-has-the-right-idea) on its own.
 - **When a plan repairs only a part**, a person is asked, the plan is applied and stays, and the investigation starts over with what is left. Two faults at once look like one: the louder one hides the other. With it out of the way, the second one is easy to see.
 - **Odd shapes are read, odd content is not.** Small models put the second half of a repair into a `follow_up` nobody asked for. Every list of actions in an answer counts as a plan, wherever it stands. An action that is not in the catalog never gets further than that.
 
@@ -65,7 +65,17 @@ Verdicts: `fixes`, `relapses`, `improves`, `no_effect`, `worsens`, `unsafe` (acc
 
 Among the plans that fix it, the order is: how many copies it held on, no stopgap, lowest risk tier, reversible, fewest steps, fewest added servers, fastest.
 
-A rehearsal is capped at 40 copies plus the deliberately wrong ones and takes about 90 ms (median over the 23 evaluation scenarios, on a busy laptop). [`docs/eval/fidelity.md`](docs/eval/fidelity.md) measures what happens when the copies are wrong.
+### When no agent has the right idea
+
+The first version could only find what somebody had proposed. Then we ran the evaluation, and in two of the first ten incidents the 9B model saw half of the problem. The disk was full, it deleted the old logs, and four minutes later the disk was full again, because debug logging was still on. No agent had proposed to switch that off.
+
+So when the plans of the agents fail and a second look at the results does not help, the rehearsal goes on without them. It lists every step the catalog allows at this moment (about 37 in this store: roll back, scale to twice and three times the size, put a changed setting back, double it, halve it, flip a flag, renew, rotate, purge), tries each one alone, and extends the most helpful ones. That is about 40 to 80 copies and takes 0.2 to 0.4 seconds. Steps that destroy data are left out, and so are restarts.
+
+What it finds has a gap: it works on the copies, and nobody can say why. So in supervised mode a person is always asked, the question says where the plan comes from, and the summary says that the stated cause may not explain it.
+
+With the agents left out altogether, this search alone gets all 184 incidents of the [experiment](docs/eval/search.md) fixed on an exact copy. That says something about the store, not only about the search: it is small, and a copy takes milliseconds. On real processes a round of copies takes half a minute and a real catalog is longer. There the agents decide what is worth a copy, and only they can say why a plan works. That is why the search comes last and not first.
+
+A rehearsal without the search is capped at 40 copies plus the deliberately wrong ones and takes about 90 ms (median over the 23 evaluation scenarios, on a busy laptop). [`docs/eval/fidelity.md`](docs/eval/fidelity.md) measures what happens when the copies are wrong.
 
 ## Policy
 
@@ -80,6 +90,7 @@ A rehearsal is capped at 40 copies plus the deliberately wrong ones and takes ab
 | Tier 3: destroys data | recommended | asks | asks |
 | Stopgap, partial fix, over 16 added servers, fails on a wrong copy | recommended | asks | asks |
 | Touches a part you reserved: checkout, payments, catalog, orders or the database | recommended | asks | asks |
+| Found by the search, not by an agent | recommended | asks | by tier |
 
 A plan can work and still leave something broken: when payments move to the other provider, the first one still rejects our key. Such a plan is marked wherever it is shown, the person who is asked is told, and the repair ends up in the review as open work.
 
@@ -161,6 +172,7 @@ The first is a list of patterns and the weakest. The design does not depend on i
 | Runtime dies | Resumes from the journal | `incidents`: replays finished steps |
 | Runtime dies right after a change | Idempotency key, no second change | `incidents`: does not apply an action twice |
 | The rehearsal was wrong | Noticed, undone, another plan | `incidents`: when the rehearsal is wrong |
+| No agent has the right idea | Every step in the catalog is tried, alone and together, and a person is asked | `incidents`: finds the step no agent proposed |
 | Nothing in the catalog helps | Best partial fix is offered to a person, then escalation | `incidents`: when nothing in the catalog is enough |
 | A plan repairs one of two faults | It stays, and the investigation starts over | `incidents`: two faults, one of them louder |
 | Nobody answers an approval | Counts as a no after 180 seconds | `sessions.ts` |
@@ -185,9 +197,9 @@ The public demo is the second one. Agents, tools, rehearsals, policy, journal an
 
 A session has one clock. It moves one simulated second per tick, and everything an agent waits for (a verification, a backoff, a restart after a crash) waits for a tick. So a run is decided by three things: the state of the store, what was broken, and what the models answered. Given the same three, it is the same run, to the second.
 
-That makes model answers recordable. [`src/eval/record.ts`](src/eval/record.ts) plays the five situations with a live model and keeps every answer under a hash of its prompt, in [`recorded/answers.json`](recorded/answers.json). While a model call is out, the clock stands still, so a slow model on a laptop makes the same recording as a fast one. [`recorded.ts`](src/runtime/llm/recorded.ts) is then a provider like any other. It answers the prompts it knows and lets the rest pass to the next provider or to the rule planner.
+That makes model answers recordable. [`src/eval/record.ts`](src/eval/record.ts) plays the six situations with a live model and keeps every answer under a hash of its prompt, in [`recorded/answers.json`](recorded/answers.json). While a model call is out, the clock stands still, so a slow model on a laptop makes the same recording as a fast one. [`recorded.ts`](src/runtime/llm/recorded.ts) is then a provider like any other. It answers the prompts it knows and lets the rest pass to the next provider or to the rule planner.
 
-Two consequences. A changed prompt or a changed simulator does not get an answer that no longer fits: the hash differs, and a test fails that plays all five situations from the recording. And the clock has to stand still while a person thinks about an approval, but only when a recording is playing. With a live model the incident goes on while you read.
+Two consequences. A changed prompt or a changed simulator does not get an answer that no longer fits: the hash differs, and a test fails that plays all six situations from the recording. And the clock has to stand still while a person thinks about an approval, but only when a recording is playing. With a live model the incident goes on while you read.
 
 ## Your own agent, over MCP
 

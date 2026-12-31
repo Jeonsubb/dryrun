@@ -33,7 +33,7 @@ function Row({ b, chosen = false, baseline = false, mine = false }: { b: Branch;
     <tr className={`${chosen ? 'chosen' : ''} ${mine ? 'mine' : ''} v-${baseline ? 'baseline' : b.verdict}`}>
       <th scope="row" title={rawPlan(b.plan)}>
         {baseline ? 'Do nothing' : sayPlan(b.plan)}
-        {mine ? <small>your idea</small> : ORIGIN[b.origin] && <small>{ORIGIN[b.origin]}</small>}
+        {mine ? <small>your idea</small> : b.searched ? <small>no agent proposed this, found by trying everything</small> : ORIGIN[b.origin] && <small>{ORIGIN[b.origin]}</small>}
         {b.leaves && <small>goes around {b.leaves}</small>}
       </th>
       <td className="strip">
@@ -69,6 +69,8 @@ export interface RehearsalData {
   chosen: number | null;
   /** What a plain restart would have done. Never picked. */
   comparison?: Branch | null;
+  /** Set when no plan of the agents worked and the whole catalog was tried. */
+  searched?: { steps: number; copies: number } | null;
   rehearsals: number;
   wallMs: number;
 }
@@ -77,7 +79,10 @@ export interface RehearsalData {
 export function Rehearsal({ data, path }: { data: RehearsalData; path?: string }) {
   const [all, setAll] = useState(false);
   const [mine, setMine] = useState<Branch[]>([]);
-  const sorted = [...data.branches].sort((a, b) => Number(b.id === data.chosen) - Number(a.id === data.chosen) || RANK[a.verdict] - RANK[b.verdict] || a.id - b.id);
+  // When nothing the agents proposed worked, their plans stay on top: they are why the rest was tried.
+  const sorted = [...data.branches].sort(
+    (a, b) => Number(b.id === data.chosen) - Number(a.id === data.chosen) || Number(a.searched) - Number(b.searched) || (data.searched ? Number(b.origin === 'proposed') - Number(a.origin === 'proposed') : 0) || RANK[a.verdict] - RANK[b.verdict] || a.id - b.id,
+  );
   const max = 7;
   // Unsafe plans are always listed: they are the reason this step exists.
   const shown = all ? sorted : sorted.filter((b, i) => i < max || b.verdict === 'unsafe');
@@ -89,6 +94,7 @@ export function Rehearsal({ data, path }: { data: RehearsalData; path?: string }
       <table>
         <caption>
           {data.rehearsals} copies of production, {minutes} minutes each, computed in {data.wallMs < 1000 ? `${Math.round(data.wallMs)} ms` : `${(data.wallMs / 1000).toFixed(1)} s`}
+          {data.searched && `. No plan of the agents fixes it, so the other ${data.searched.steps} steps in the catalog were tried too, alone and together`}
         </caption>
         <thead>
           <tr>

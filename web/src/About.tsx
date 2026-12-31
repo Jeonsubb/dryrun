@@ -4,7 +4,7 @@ import type { Meta } from './types';
 const STEPS: [string, string][] = [
   ['Read', 'Triage reads the alerts and sends up to five specialists: logs, metrics, changes, datastores, dependencies. Each has its own tools and has to cite the evidence it saw. Made-up evidence is dropped.'],
   ['Propose', 'A commander names the likely cause and proposes several plans made of typed actions. It cannot touch production.'],
-  ['Rehearse', 'Every plan runs on its own copy of production for eight simulated minutes, next to a copy where nothing is done. This part is plain code, no model. It combines steps when no single one is enough and drops steps that are not needed. A plan that works is run again on copies whose traffic and speed are wrong on purpose.'],
+  ['Rehearse', 'Every plan runs on its own copy of production for eight simulated minutes, next to a copy where nothing is done. This part is plain code, no model. It combines steps when no single one is enough and drops steps that are not needed. A plan that works is run again on copies whose traffic and speed are wrong on purpose. When no agent has the right idea, every other step in the catalog is tried too, and what that finds needs your approval.'],
   ['Decide', 'A policy in code looks at the risk of the actions and at what the rehearsal measured. Plans that lose orders are refused no matter who proposed them. Risky ones go to you.'],
   ['Apply and check', 'The change is applied once, even if the agent crashes in between. Production is then compared with the prediction, and the change is taken back when it does not hold.'],
   ['Remember', 'A fix that held becomes a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.'],

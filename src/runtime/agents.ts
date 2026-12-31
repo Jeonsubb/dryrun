@@ -50,11 +50,12 @@ const each = <T>(item: z.ZodType<T, z.ZodTypeDef, unknown>, max: number) =>
 const ids = each(z.union([z.string(), z.number()]).transform(String), 16);
 const strings = (maxItems: number, maxLen: number) => each(text(maxLen), maxItems);
 
+/** Small models leave the arguments out of their box: {"name": "purge_logs", "target": "db"}. */
 const actionCall = z.preprocess(
   (raw) => {
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      const o = raw as Record<string, unknown>;
-      return { name: o.name ?? o.action ?? o.tool, args: o.args ?? o.arguments ?? o.params ?? o.parameters ?? {} };
+      const { name, action, tool, args, arguments: a, params, parameters, rationale: _r, reason: _w, tier: _t, ...rest } = raw as Record<string, unknown>;
+      return { name: name ?? action ?? tool, args: args ?? a ?? params ?? parameters ?? rest };
     }
     return raw;
   },

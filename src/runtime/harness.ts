@@ -57,6 +57,7 @@ export interface HarnessOptions {
   offlineOnly?: boolean;
   router?: LlmRouter;
   billScale?: number;
+  search?: boolean;
 }
 
 export function harnessDeps(o: HarnessOptions): RunDeps & { journal: JournalStore; chaos: ChaosState } {
@@ -81,6 +82,7 @@ export function harnessDeps(o: HarnessOptions): RunDeps & { journal: JournalStor
     memory: new RunbookMemory(journal, o.scope ?? 'default'),
     mode: () => o.mode ?? 'autonomous',
     offlineOnly: o.offlineOnly,
+    search: o.search,
   };
 }
 
