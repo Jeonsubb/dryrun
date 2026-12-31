@@ -1,9 +1,9 @@
 # With and without the rehearsal
 
-The same model with the same tools, twice.
+The same model with the same actions to choose from, twice.
 
-- **Single agent.** It sees the output of all tools at once, names a cause and changes production. It is told what its change did and has up to three attempts, as many as Dryrun.
-- **Dryrun.** The whole pipeline in autonomous mode, so nobody is asked.
+- **Single agent.** It gets the results of nine read tools at once, the ones Dryrun's specialists start with, names a cause and changes production. The specialists can ask for more, it cannot. It is told what its change did and has up to three attempts, as many as Dryrun.
+- **Dryrun.** The whole pipeline in autonomous mode. In one of the 23 incidents it asks a person even there: with every payment provider down, the only fix is to take orders now and charge later. A script said yes. With a no, Dryrun hands that incident over, and the count is 22 of 23.
 
 23 incidents, one random seed each: the thirteen faults a visitor can start from the console, six faults with an unrelated change made between the fault and the alert, and four pairs of faults. The model is Qwen3.5 9B on a laptop. The score comes from the store ten minutes after a run has ended, not from what the agent says about itself.
 
@@ -27,8 +27,8 @@ The same model with the same tools, twice.
 
 ## What this does not show
 
-- It is one run per incident, and a model does not answer the same way twice. In an earlier run over ten of these incidents the single agent recovered 8 of 10. A difference of one or two incidents is noise.
-- This is home ground. The faults, the tools and the catalog were written together with Dryrun, and the earlier run changed it: there it recovered 8 of 10 and handed the other two to a person, because the model never proposed the missing step. That is why the search through the catalog was added. So this table shows that the search closes that gap. How far it carries is measured without a model in [search.md](search.md), on 184 incidents.
+- It is one run per incident, and a model does not answer the same way twice. In an earlier run the single agent recovered 11 of 13 incidents. A difference of one or two incidents is noise.
+- This is home ground. The faults, the tools and the catalog were written together with Dryrun, and the earlier run changed it: there it recovered 10 of 12 incidents and handed the other two to a person, because the model never proposed the missing step. That is why the search through the catalog was added. So this table shows that the search closes that gap. How far it carries is measured without a model in [search.md](search.md), on 184 incidents.
 - No run of either system undid the unrelated change, so those six incidents were less of a trap than intended.
 - 3 of the 46 runs contain one answer that did not come from the model. When a model's answer is late or cannot be read, the rules step in, for both systems: the single agent on bad_deploy + poison_message (not recovered), the single agent on psp_key_expired (recovered), Dryrun on disk_full (recovered).
 - The single agent is no straw man. Where one fault has one obvious fix it is right, and it needs one model call where Dryrun needs 5 to 10.
@@ -63,4 +63,4 @@ The same model with the same tools, twice.
 | bad_timeout | recovered in 31 s<br>set_config(service="checkout", key="payments_timeout_ms", value=3000) | recovered in 41 s<br>set_config(service="checkout", key="payments_timeout_ms", value=3000) |
 | psp_outage | recovered in 168 s<br>set_flag(flag="psp_provider", value="backup")<br>set_flag(flag="checkout_degraded_mode", value=true) | recovered in 39 s<br>set_flag(flag="checkout_degraded_mode", value=true) |
 
-Raw rows: [agents.json](agents.json), the earlier run: [agents-before-search.json](agents-before-search.json). Run it yourself with `npm run eval -- --seeds 1` and a model in `.env`.
+Raw rows: [agents.json](agents.json), the earlier run: [agents-before-search.json](agents-before-search.json). Run it yourself with a model in `.env` and `npm run eval -- --seeds 1`.

@@ -94,7 +94,7 @@ export function Rehearsal({ data, path }: { data: RehearsalData; path?: string }
       <table>
         <caption>
           {data.rehearsals} copies of production, {minutes} minutes each, computed in {data.wallMs < 1000 ? `${Math.round(data.wallMs)} ms` : `${(data.wallMs / 1000).toFixed(1)} s`}
-          {data.searched && `. No plan of the agents fixes it, so the other ${data.searched.steps} steps in the catalog were tried too, alone and together`}
+          {data.searched && `. No plan of the agents fixes it, so ${data.searched.steps} other steps from the catalog were tried too, alone and together`}
         </caption>
         <thead>
           <tr>
@@ -123,7 +123,7 @@ export function Rehearsal({ data, path }: { data: RehearsalData; path?: string }
       </table>
       <p className="key">
         <i className="on" /> an alert is firing <i className="off" /> healthy
-        {data.branches.some((b) => b.copies > 1) && <span>Plans that work are run on four more copies whose traffic and speed are 15% off.</span>}
+        {data.branches.some((b) => b.copies > 1) && <span>The safest plans that work are run on four more copies whose traffic and speed are 15% off.</span>}
         {sorted.length > shown.length && (
           <button className="link" onClick={() => setAll(true)}>
             show all {sorted.length} plans

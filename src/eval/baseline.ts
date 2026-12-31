@@ -1,7 +1,7 @@
 /**
- * The comparison system: the same model as one agent with the same tools, the
- * same action catalog and the same ground rules, but no rehearsal. It looks,
- * decides, applies its own best plan, checks the alerts, and may try again.
+ * The comparison system: the same model as one agent with the same action catalog
+ * and the same ground rules, but no rehearsal. It looks, decides, applies its own
+ * best plan, checks the alerts, and may try again.
  *
  * It gets every advantage that does not involve a fork: it sees the output of
  * all prefetch tools at once, it is told what its previous plan did, and it has

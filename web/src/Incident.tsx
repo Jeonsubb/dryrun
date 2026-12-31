@@ -504,7 +504,7 @@ function Next({ api, run }: { api: Api; run: Run }) {
 const PATH: [string, string][] = [
   ['Agents propose', 'Specialists read logs, metrics and changes. A commander names a cause and suggests fixes. It may be wrong.'],
   ['Copies tell', 'Every fix runs on its own copy of the store, eight minutes ahead, next to a copy where nothing is done.'],
-  ['A policy decides', 'Small and reversible is applied. Bigger ones wait for you. What deletes orders is refused.'],
+  ['A policy decides', 'Small steps are applied. Bigger ones wait for you. What deletes orders is refused.'],
   ['Production is checked', 'When it does something no copy showed, the change is taken back and the agents look again.'],
 ];
 

@@ -87,7 +87,7 @@ export function decide(branch: BranchResult, mode: Mode, ask: readonly Part[] = 
     tier,
     reasons: [
       tier === 1
-        ? `tier 1 (reversible, low blast radius) and it recovered the service on ${branch.held} of ${branch.copies} copies`
+        ? `tier 1 (${branch.reversible ? 'reversible' : 'cannot be undone'}, low blast radius) and it recovered the service on ${branch.held} of ${branch.copies} copies`
         : `tier 2 allowed in autonomous mode and it recovered the service on ${branch.held} of ${branch.copies} copies`,
     ],
   };

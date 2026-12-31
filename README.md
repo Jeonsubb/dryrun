@@ -4,7 +4,7 @@
 
 On-call agents that try every fix on a copy of production before they touch production.
 
-**[Try it in your browser](https://jeonsubb.github.io/dryrun/)**, nothing to install, no account, no key. Or [watch the video](https://youtu.be/q-bhnRTO6BQ), 4:41.
+**[Try it in your browser](https://jeonsubb.github.io/dryrun/)**, nothing to install, no account, no key. Or [watch the video](https://youtu.be/4i43lDZzTvM), 4:41.
 
 ![One incident in the console. The agents proposed seven plans. On copies of the store six of them did not hold: more servers changed nothing, a bigger connection pool broke again after 41 seconds. Rolling back the release did.](docs/img/six-of-seven.jpg)
 
@@ -22,12 +22,12 @@ Dryrun does not ask the model to be sure. The agents investigate and propose sev
 
 1. **A restart that only looks like a fix.** Watch the comparison table: the restart is green for a while, then red again.
 2. **The rehearsal turns out to be wrong.** Production reacts in a way no copy showed. Dryrun notices, takes the change back and finds another way.
-3. **No agent has the right idea.** Traffic has tripled and the model blames one service after another. All its plans fail on the copies, so every other step in the catalog is tried, and one combination holds.
+3. **No agent has the right idea.** Traffic has tripled and the model blames one service after another. All its plans fail on the copies, so the other steps in the catalog are tried too, and one combination holds.
 4. **The agent dies right after it acts.** The runtime is killed between changing production and writing that down. It resumes and does not do it twice.
 
 Under the table you can try a fix of your own on the store as it was at that moment. A restart plus a pool three times the size, for example, holds for two minutes.
 
-What the agents say in these situations was recorded with Qwen3.5 9B, an open model that ran on a laptop. The recording holds the model's answers and nothing else: the store, the tools, the rehearsals, the policy, the checks and the recovery are computed while you watch. When you go off the recorded path, a rule planner answers and the trace says so. With **Connect a live model** your own key answers instead, from any OpenAI-compatible provider. It stays in the memory of your tab. Without a key you can also let a small model run on your graphics card, in the same tab, and then not even a prompt leaves your machine.
+What the agents say in these situations was recorded with Qwen3.5 9B, an open model that ran on a laptop. One answer in the third comes from the rules, because the model talked until it was cut off. The recording holds the model's answers and nothing else: the store, the tools, the rehearsals, the policy, the checks and the recovery are computed while you watch. When you go off the recorded path, a rule planner answers and the trace says so. With **Connect a live model** your own key answers instead, from any OpenAI-compatible provider. It stays in the memory of your tab. Without a key you can also let a small model run on your graphics card, in the same tab, and then not even a prompt leaves your machine.
 
 **On your machine:**
 
@@ -37,17 +37,17 @@ npm run build
 npm start          # http://localhost:8787
 ```
 
-Node 22.13 or newer, no database to set up. Without a key it plays the same recordings. For live agents copy `.env.example` to `.env`, add a key for any provider listed there, and start with `node --env-file=.env dist/server/index.js`. This is also the version with the MCP server and the journal on disk.
+Node 22.13 or newer, no database to set up. Without a key it plays the same recordings. For live agents copy `.env.example` to `.env`, add a key for any provider listed there, and run `npm start` again. This is also the version with the MCP server and the journal on disk.
 
-To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU and about 300 MB of memory, no database and no volume. Without a volume the journal starts empty after a new deployment.
+To host it, the [Dockerfile](Dockerfile) is enough. It needs one CPU, no database and no volume. With twenty visitors at once it used about 200 MB of memory. Without a volume the journal starts empty after a new deployment.
 
 ## How it works
 
 ![Agents propose: triage, five specialists, commander. Code decides: rehearsal, policy, apply, verify. A person approves risky plans, your own agent goes through the same gate, and every step is in a journal.](docs/img/architecture.jpg)
 
-Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. When none of them works, the commander sees the results and proposes again, and when that fails too, the rehearsal goes through the rest of the catalog on its own. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
+Triage reads the alerts and sends up to five specialists (logs, metrics, changes, datastores, dependencies) who work in parallel and have to cite the evidence they saw. A commander names the likely cause and proposes plans made of typed actions. The rehearsal runs them. When none of them works, the commander sees the results and proposes again, and when that fails too, the rehearsal goes through the rest of the catalog on its own, except restarts and steps that destroy data. A policy written in code decides what may be applied without asking. Then Dryrun applies, verifies, undoes if necessary, writes the incident review, and saves what worked as a runbook. The next incident with the same symptoms skips the investigation and goes straight to rehearsal.
 
-Everything is journaled, so a run survives the death of its process. The journal is also a record you can check without trusting anybody: it holds the state of the store at every rehearsal, so all of them can be run again. Download one from the console and try it, or press "Check a forged copy" there.
+Everything is journaled, so a run survives a crash of the agent runtime. It starts again, finished steps return what they returned before, and no change is applied twice. Only when the whole server is killed does the incident end with it, because the simulated store lives in its memory. The journal is also a record that can be checked. It holds the state of the store at every rehearsal, so all of them can be run again, and a forged result is found. Download one from the console and try it, or press "Check a forged copy" there.
 
 ```
 $ npm run check -- dryrun-record-forged.json
@@ -74,7 +74,7 @@ We gave six incidents to an agent (Claude Opus 5.6) that had never seen this cod
 
 ## Does the rehearsal help?
 
-The same model, Qwen3.5 9B, got the same 23 incidents twice: as a single agent that sees the output of all tools, changes production and looks again, up to three times, and inside Dryrun with nobody to ask. The score comes from the store ten minutes later, not from what the agent says about itself.
+The same model, Qwen3.5 9B, got the same 23 incidents twice: as a single agent that gets the nine tool results Dryrun's specialists start with, changes production and looks again, up to three times, and inside Dryrun in autonomous mode. In one of the 23, with every payment provider down, Dryrun still asks a person, and in this test a script said yes. The score comes from the store ten minutes later, not from what the agent says about itself.
 
 | | Single agent | Dryrun |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ npm run typecheck
 
 ## Related work
 
-- On-call agents on the market decide in advance what may run without a person. Microsoft [recommends](https://learn.microsoft.com/en-us/azure/sre-agent/run-modes) review mode for production incidents, where somebody approves each action. AWS [asks for approval](https://docs.aws.amazon.com/ai/responsible-ai/aws-aidevops-agent/overview.html) before every remediation. Datadog [previews](https://docs.datadoghq.com/bits_ai/bits_remediation/) a mode in which actions covered by an allow rule run on their own. Dryrun has risk tiers too, but a tier alone lets nothing through: the plan also has to hold on copies of this incident. When a person is asked, the result is next to the question.
+- On-call agents on the market decide in advance what may run without a person. Microsoft [recommends](https://learn.microsoft.com/en-us/azure/sre-agent/run-modes) review mode for production incidents, where somebody approves each change to the infrastructure. AWS [asks for approval](https://docs.aws.amazon.com/ai/responsible-ai/aws-aidevops-agent/overview.html) before every remediation. Datadog [previews](https://docs.datadoghq.com/bits_ai/bits_remediation/) a mode in which actions covered by an allow rule run on their own. Dryrun has risk tiers too, but a tier alone lets nothing through: the plan also has to hold on copies of this incident. When a person is asked, the result is next to the question.
 - [STRATUS](https://arxiv.org/abs/2506.02009) (NeurIPS 2025) lets agents try a fix on the running system and undo it when things get worse. Its authors also report that in 8 of 18 ITBench problems restarting the pods cleared the alert, and that this "may not work in reality". Dryrun undoes too, but it tries on copies first and looks eight minutes past the moment the alert goes quiet.
 - [RecoveryTwin](https://github.com/shariquefaizi94-beep/RecoveryTwin-AI) compares candidate plans in a synthetic model and leaves production alone. Dryrun goes on from there: it applies the plan, watches, undoes, measures how wrong a copy may be, and has a mode in which the copies are real processes.
 - [AIOpsLab](https://arxiv.org/abs/2501.06706) and [ITBench](https://arxiv.org/abs/2502.05352) are benchmarks for agents like these, on Kubernetes clusters. We have not run them.
@@ -150,7 +150,7 @@ npm run typecheck
 ## Limits
 
 - The action catalog is fixed. An incident that needs something else ends with a person, which is the intended outcome.
-- When no agent has the right idea, the rehearsal tries every step in the catalog. That works because this catalog is short and a copy is cheap. With hundreds of services it would need a shortlist.
+- When no agent has the right idea, the rehearsal tries the other steps in the catalog, except restarts and steps that destroy data. That works because this catalog is short and a copy is cheap. With hundreds of services it would need a shortlist.
 - The text filter for planted instructions is a list of patterns. What stops a bad plan is the rehearsal and the policy.
 - One process, one SQLite file. See the scaling section in ARCHITECTURE.md.
 

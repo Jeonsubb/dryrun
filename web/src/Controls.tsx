@@ -4,7 +4,7 @@ import type { Mode } from './types';
 
 const MODES: { id: Mode; title: string; blurb: string }[] = [
   { id: 'observe', title: 'Observe', blurb: 'Recommends a plan and changes nothing.' },
-  { id: 'supervised', title: 'Supervised', blurb: 'Applies small reversible fixes, asks you about the rest.' },
+  { id: 'supervised', title: 'Supervised', blurb: 'Applies small fixes, asks you about the rest.' },
   { id: 'autonomous', title: 'Autonomous', blurb: 'Asks only before destructive, partial or stopgap plans.' },
 ];
 
