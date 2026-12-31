@@ -84,7 +84,7 @@ The same model, Qwen3.5 9B, got the same 23 incidents twice: as a single agent t
 | Needless changes to production | 8, in 5 incidents | 0 |
 | Model calls per incident, median | 1 | 7 |
 
-Once the single agent deleted old logs from a full disk, saw the alerts clear and reported success. Four minutes later the disk was full again. A rehearsal looks eight minutes ahead, so it sees that before production does. Where one fault has one obvious fix, the single agent is just as right with a seventh of the calls. We ran the ten harder incidents a second time with another random seed: 8 of 10 for the single agent, 10 of 10 for Dryrun. These are few runs, on faults we wrote ourselves, and in 3 of the first 46 one answer came from the rules, because the model's was late or could not be read: [every run, and what this does not show](docs/eval/agents.md).
+Once the single agent deleted old logs from a full disk, saw the alerts clear and reported success. Four minutes later the disk was full again. A rehearsal looks eight minutes ahead, so it sees that before production does. Where one fault has one obvious fix, the single agent is just as right with a seventh of the calls. We ran all 23 a second time with another random seed: 19 of 23 for the single agent, 23 of 23 for Dryrun. These are few runs, on faults we wrote ourselves, and in 8 of the 92 one answer came from the rules, because the model's was late or could not be read: [every run, and what this does not show](docs/eval/agents.md).
 
 ## How wrong can the copy be?
 
