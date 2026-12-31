@@ -77,7 +77,7 @@ The same model, Qwen3.5 9B, got the same 23 incidents twice: as a single agent t
 | | Single agent | Dryrun |
 | --- | --- | --- |
 | Recovered, 13 incidents with one fault | 12 | 13 |
-| Recovered, 6 with a harmless change right before the fault | 4 | 6 |
+| Recovered, 6 with an unrelated change just after the fault | 4 | 6 |
 | Recovered, 4 with two faults at once | 3 | 4 |
 | Needless changes to production | 8, in 5 incidents | 0 |
 | Model calls per incident, median | 1 | 7 |
@@ -156,6 +156,6 @@ npm run typecheck
 
 Everything in this repository was written in December 2026 for the Zyrelyx Global AI Hackathon.
 
-Libraries: [Hono](https://hono.dev) (MIT), [zod](https://zod.dev) (MIT), [React](https://react.dev) (MIT), [Vite](https://vite.dev) (MIT), [TypeScript](https://www.typescriptlang.org) (Apache 2.0), [tsx](https://tsx.is) (MIT), [Vitest](https://vitest.dev) (MIT). Typeface: [IBM Plex](https://github.com/IBM/plex) (OFL 1.1). Models: [Qwen3.5 9B](https://huggingface.co/Qwen) for the recordings, run locally with [WebLLM](https://github.com/mlc-ai/web-llm) (Apache 2.0). The demo page loads WebLLM from a CDN when you run a model in your tab, and only then. Apart from that any provider in `.env.example`, through its public API. AI coding tool: Claude.
+Libraries: [Hono](https://hono.dev) (MIT), [zod](https://zod.dev) (MIT), [React](https://react.dev) (MIT), [Vite](https://vite.dev) (MIT), [TypeScript](https://www.typescriptlang.org) (Apache 2.0), [tsx](https://github.com/privatenumber/tsx) (MIT), [Vitest](https://vitest.dev) (MIT). Typeface: [IBM Plex](https://github.com/IBM/plex) (OFL 1.1). Models: [Qwen3.5 9B](https://huggingface.co/Qwen) for the recordings, run locally with [WebLLM](https://github.com/mlc-ai/web-llm) (Apache 2.0). The demo page loads WebLLM from a CDN when you run a model in your tab, and only then. Apart from that any provider in `.env.example`, through its public API. AI coding tool: Claude.
 
 [MIT license](LICENSE)

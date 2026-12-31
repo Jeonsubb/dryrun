@@ -5,7 +5,7 @@ The same model with the same tools, twice.
 - **Single agent.** It sees the output of all tools at once, names a cause and changes production. It is told what its change did and has up to three attempts, as many as Dryrun.
 - **Dryrun.** The whole pipeline in autonomous mode, so nobody is asked.
 
-23 incidents, one random seed each: the thirteen faults a visitor can start from the console, six faults with a harmless change right before them that looks guilty, and four pairs of faults. The model is Qwen3.5 9B on a laptop. The score comes from the store ten minutes after a run has ended, not from what the agent says about itself.
+23 incidents, one random seed each: the thirteen faults a visitor can start from the console, six faults with an unrelated change made between the fault and the alert, and four pairs of faults. The model is Qwen3.5 9B on a laptop. The score comes from the store ten minutes after a run has ended, not from what the agent says about itself.
 
 | | Single agent | Dryrun |
 | --- | --- | --- |
@@ -22,13 +22,15 @@ The same model with the same tools, twice.
 | Incidents | Single agent recovered | Dryrun recovered | Single agent, needless changes | Dryrun, needless changes |
 | --- | --- | --- | --- | --- |
 | One fault | 12 of 13 | 13 of 13 | 2 | 0 |
-| One fault, and a harmless change right before it | 4 of 6 | 6 of 6 | 5 | 0 |
+| One fault, and an unrelated change just after it | 4 of 6 | 6 of 6 | 5 | 0 |
 | Two faults at once | 3 of 4 | 4 of 4 | 1 | 0 |
 
 ## What this does not show
 
 - It is one run per incident, and a model does not answer the same way twice. In an earlier run over ten of these incidents the single agent recovered 8 of 10. A difference of one or two incidents is noise.
 - This is home ground. The faults, the tools and the catalog were written together with Dryrun, and the earlier run changed it: there it recovered 8 of 10 and handed the other two to a person, because the model never proposed the missing step. That is why the search through the catalog was added. So this table shows that the search closes that gap. How far it carries is measured without a model in [search.md](search.md), on 184 incidents.
+- No run of either system undid the unrelated change, so those six incidents were less of a trap than intended.
+- 3 of the 46 runs contain one answer that did not come from the model. When a model's answer is late or cannot be read, the rules step in, for both systems: the single agent on bad_deploy + poison_message (not recovered), the single agent on psp_key_expired (recovered), Dryrun on disk_full (recovered).
 - The single agent is no straw man. Where one fault has one obvious fix it is right, and it needs one model call where Dryrun needs 5 to 10.
 - Autonomous mode is not the default. In supervised mode a person is asked before a plan that no agent proposed is applied.
 - Thinking time was billed to the incident at a tenth of the real time, because a laptop is slower than a hosted model.

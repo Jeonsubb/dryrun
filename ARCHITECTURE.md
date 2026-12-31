@@ -222,9 +222,9 @@ The storage sits behind the `JournalStore` interface, with a SQLite and an in-me
 
 ## Scaling
 
-One process serves the console, the API, the event stream and MCP. Sessions share nothing but the journal file and the model budget, so scaling out means routing by session id and moving `JournalStore` to a shared database. The rehearsal is CPU work: copies of one rehearsal are independent of each other and could go to worker threads. It has not been necessary at 90 ms. With twenty visitors at once, each running an incident, one process with a 400 MB heap resolved all twenty, and the slowest click took 124 ms (laptop, no model).
+One process serves the console, the API, the event stream and MCP. Sessions share nothing but the journal file and the model budget, so scaling out means routing by session id and moving `JournalStore` to a shared database. The rehearsal is CPU work: copies of one rehearsal are independent of each other and could go to worker threads. It has not been necessary yet. With twenty visitors at once, each running an incident with the recorded answers, one process with a 400 MB heap resolved all twenty. Half of the clicks were answered within 1 ms and 99 of 100 within 0.2 s. The slowest took 0.28 s (laptop).
 
-Limits that keep a public demo alive: 40 sessions, 25 incidents per session, 30 model calls and 120,000 tokens per incident, 4 million tokens per day, 12 new sessions per minute and address. All of them are environment variables, see [`.env.example`](.env.example).
+Limits that keep a public demo alive: 40 sessions, 25 incidents per session, 30 model calls and 120,000 tokens per incident, 4 million tokens per day, 12 new sessions per minute and address. All but the last are environment variables, see [`.env.example`](.env.example).
 
 ## What a real system has to provide
 

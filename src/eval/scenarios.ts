@@ -4,7 +4,7 @@
  *
  * Three groups:
  *  - catalog: the thirteen faults a visitor can inject from the console;
- *  - confounded: the same kind of fault plus a harmless change that looks guilty,
+ *  - confounded: the same kind of fault plus an unrelated change two seconds after it,
  *    so that "revert whatever changed last" is the wrong answer;
  *  - double: two independent faults at once, which no single action repairs.
  */
