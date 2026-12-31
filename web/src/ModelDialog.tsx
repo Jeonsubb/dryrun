@@ -106,7 +106,7 @@ export function ModelDialog({ api, onClose }: { api: Api; onClose: () => void })
             </label>
             <p className="hint">
               {'gpu' in navigator
-                ? 'It runs on your graphics card. No key, and not even a prompt leaves this tab. The download comes from Hugging Face and stays in the cache of your browser. Expect several minutes per incident on a laptop.'
+                ? 'It runs on your graphics card. No key, and not even a prompt leaves this tab. The download comes from Hugging Face and stays in the cache of your browser. Expect a few minutes per incident on a laptop.'
                 : 'This browser does not offer WebGPU. Chrome and Edge do.'}
             </p>
             {progress && (

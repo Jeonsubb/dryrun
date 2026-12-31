@@ -335,7 +335,8 @@ function Summary({ run, runs, events, sid }: { run: Run; runs: Run[]; events: Ev
   return (
     <dl className="summary">
       <div>
-        <dt>Cause</dt>
+        {/* The rehearsal tests the fix. It does not test the explanation. */}
+        <dt>{o.rootCause.startsWith('Not established') ? 'Cause' : 'Likely cause'}</dt>
         <dd>{o.rootCause}</dd>
       </div>
       <div>
@@ -413,7 +414,7 @@ function Review({ events }: { events: Event[] }) {
           <p>{r.impact}</p>
         </>
       )}
-      <h4>Root cause</h4>
+      <h4>Likely cause</h4>
       <p>{r.root_cause}</p>
       {r.resolution && (
         <>
