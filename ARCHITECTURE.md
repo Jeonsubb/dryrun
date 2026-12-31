@@ -163,7 +163,7 @@ The first is a list of patterns and the weakest. The design does not depend on i
 | What fails | What happens | Test |
 | --- | --- | --- |
 | Model answers 429 | Waits if `Retry-After` is short, otherwise the next provider | `parts`: honours Retry-After, fails over |
-| Provider is down or slow | Timeout, one retry, circuit breaker for 30 s, next provider | `parts`: fails over when the limit is long |
+| Provider is down or slow | Timeout, one retry, circuit breaker for 30 s, next provider | `parts`: gives up on a provider that hangs |
 | Key is rejected | That provider is off for 10 minutes | `parts`: stops asking a provider that rejects the key |
 | Every provider fails, or the budget is used up | Rule planner answers this step, marked as such in the trace | `parts`: switches to the offline planner |
 | Answer is not valid JSON | One repair request with the reason, then the rule planner | `parts`: structured output |
@@ -175,7 +175,7 @@ The first is a list of patterns and the weakest. The design does not depend on i
 | No agent has the right idea | Every step in the catalog is tried, alone and together, and a person is asked | `incidents`: finds the step no agent proposed |
 | Nothing in the catalog helps | Best partial fix is offered to a person, then escalation | `incidents`: when nothing in the catalog is enough |
 | A plan repairs one of two faults | It stays, and the investigation starts over | `incidents`: two faults, one of them louder |
-| Nobody answers an approval | Counts as a no after 180 seconds | `sessions.ts` |
+| Nobody answers an approval | Counts as a no after 180 seconds | `incidents`: takes no answer for a no |
 | Somebody edits the record afterwards | The check finds it, even when every hash was calculated again | `record`: catches a forged rehearsal |
 
 ## One program, two homes
@@ -188,7 +188,7 @@ The first is a list of patterns and the weakest. The design does not depend on i
 | Requests arrive | over HTTP | as messages from the page |
 | Events leave | server-sent events | the same stream, read line by line and posted |
 | Journal | SQLite | memory |
-| Models | keys from the environment | recorded answers, or a key the visitor types in |
+| Models | keys from the environment | recorded answers, a key the visitor types in, or a small model on the visitor's graphics card |
 | MCP | yes | no, nothing outside can reach a tab |
 
 The public demo is the second one. Agents, tools, rehearsals, policy, journal and the crash recovery are the same files in both, and the console only knows a `transport` ([`web/src/transport.ts`](web/src/transport.ts)). A demo that is a folder of static files has nothing to pay for, nothing to wake up, no key to leak and no limit on visitors.
